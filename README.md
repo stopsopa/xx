@@ -90,10 +90,13 @@ chmod 755 ~/.xx/xx-bin
 chmod 644 ~/.xx/xx.sh
 ```
 
-Add four lines to the startup file of your shell. Run **one** of the two blocks, once: the first is for zsh (`~/.zshrc`), the second for bash (`~/.bashrc`) (it resolves the path of `node` you are using right now and writes it as a fixed path):
+Add four lines to the startup file of your shell. Run **one** of the two blocks: the first is for zsh (`~/.zshrc`), the second for bash (`~/.bashrc`) (it resolves the path of `node` you are using right now and writes it as a fixed path). It is safe to run it again: when the lines are already there (the comment `# xx - https://github.com/stopsopa/xx` is what is looked for), nothing is added:
 
 ```sh
-cat <<EEE >> ~/.zshrc
+if grep -qF '# xx - https://github.com/stopsopa/xx' ~/.zshrc 2> /dev/null; then
+  echo "already in ~/.zshrc, nothing added"
+else
+  cat <<EEE >> ~/.zshrc
 
 # xx - https://github.com/stopsopa/xx
 export XX_BIN="~/.xx/xx-bin"
@@ -101,10 +104,15 @@ export XX_NODE_BINARY="$(node -e 'const p = process.execPath, h = require("os").
 export XX_NODE_OPTIONS=
 alias xx='source ~/.xx/xx.sh'
 EEE
+  echo "added to ~/.zshrc"
+fi
 ```
 
 ```sh
-cat <<EEE >> ~/.bashrc
+if grep -qF '# xx - https://github.com/stopsopa/xx' ~/.bashrc 2> /dev/null; then
+  echo "already in ~/.bashrc, nothing added"
+else
+  cat <<EEE >> ~/.bashrc
 
 # xx - https://github.com/stopsopa/xx
 export XX_BIN="~/.xx/xx-bin"
@@ -112,6 +120,8 @@ export XX_NODE_BINARY="$(node -e 'const p = process.execPath, h = require("os").
 export XX_NODE_OPTIONS=
 alias xx='source ~/.xx/xx.sh'
 EEE
+  echo "added to ~/.bashrc"
+fi
 ```
 
 What lands in the file (node installed with asdf as an example):
