@@ -4,7 +4,7 @@ description: Work with xx (https://github.com/stopsopa/xx) - a menu of project s
 license: GPL-2.0-only
 metadata:
   author: stopsopa
-  version: "1.1.0"
+  version: "1.2.0"
   website: https://github.com/stopsopa/xx
   created: "2026-11-23 00:07:53"
 ---
@@ -57,12 +57,6 @@ FILE="$(XX_CONFIRM=false "$XX" "<name>" arg1 arg2 < /dev/null)"; CODE="$?"
 ```
 
 - Arguments are passed twice on purpose: to the binary (the config sees them as `ctx.args`) and to the script (`${1}`, `${2}`).
-- Nested menus (`a b -- c d -- e f`): give the binary everything, the script only what is before the first `--` (see "Nested menus: arguments for each level"):
-
-  ```sh
-  FILE="$(XX_CONFIRM=false "$XX" a b -- c d -- e f < /dev/null)" && /bin/bash "$FILE" b
-  ```
-
 - `XX_CONFIRM=false` skips the "Run command?" question of commands with `confirm: true`, which would fail without a terminal.
 - stdin of the script is yours to use: `echo data | /bin/bash "$FILE"`.
 - `source: true` commands (exit code 55) are meant to change the user's interactive shell (`cd`, `source venv/bin/activate`, `export`). Sourcing them in your shell has no effect for the user: tell the user to run `xx <name>` instead.
@@ -117,7 +111,7 @@ Fields of a command, only `command` is required:
 | Field        | What it is                                                                                               |
 | ------------ | -------------------------------------------------------------------------------------------------------- |
 | `args`       | Arguments given after the name of the command, up to the first `--` (never `--config <path>`).           |
-| `rest`       | Everything after the first `--`: arguments for `xx` called from the script. `XX_REST` in the script.     |
+| `rest`       | Everything after the first `--`, see "Nested configs" at the end. `XX_REST` in the script.               |
 | `cwd`        | Directory xx was called in. The script is executed there.                                                |
 | `configPath` | Absolute path of the config in use.                                                                      |
 | `configDir`  | Absolute path of its directory. The way to reach files living next to the config, never a relative path. |
@@ -140,86 +134,6 @@ The trap when writing commands: `command` is a JS template literal which becomes
 - A backslash meant for bash has to be doubled (`\\n`, `\\.`).
 
 Order of the menu: sorted by `order`, and the sort is stable, so commands with the same or missing `order` are shown in the order they were defined.
-
-## Nested menus: arguments for each level
-
-`xx` has no "submenu" feature. A submenu is an ordinary command whose script calls `xx` with another config. Every level is a complete config which works also on its own, depth is not limited.
-
-### Passing arguments (the command line)
-
-`--` separates the arguments of each nested `xx`, one segment per level:
-
-```
-xx [options] [name [args]]  --  [name [args]]  --  [name [args]]  ...
-└──────── level 1 ────────┘     └── level 2 ──┘     └── level 3 ──┘
-```
-
-```sh
-xx a b -- c d -- e f     # "a" gets b, "c" gets d, "e" gets f
-xx a x y -- c -- e       # "a" gets x y, "c" and "e" get nothing
-xx -- c d                # nothing before "--": menu on level 1, then "c" with d on level 2
-xx a -- -- e f           # menu on level 2, "e" with f on level 3
-xx a --                  # the same as "xx a": level 2 shows its menu
-```
-
-- Without any `--` nothing is special: `xx name args`, as always.
-- An empty segment opens the menu of that level, which needs a terminal. You don't have one: name the command on every level.
-- Name or number works on every level. Quote arguments as usual, they reach their level untouched (spaces, quotes, `$`, `*`, leading dash).
-- `--config` belongs to one `xx` and is never inherited: only before the name of level 1 on the command line, deeper levels get it from the script of their parent.
-
-### What the script of a command gets
-
-`xx` splits its arguments on the **first** `--`:
-
-| Part                              | In the script            | In the config (`ctx`) |
-| --------------------------------- | ------------------------ | --------------------- |
-| before it, after the name         | `${1}`, `${2}`, `"${@}"` | `ctx.args`            |
-| after it (later `--` stay inside) | bash array `XX_REST`     | `ctx.rest`            |
-
-For `xx a b -- c d -- e f` the script of `a` has `${1}` = `b` and `XX_REST=(c d -- e f)`. The array is defined by one line which `xx` adds at the top of the generated script (visible in `--gen`), only when `--` was given. Without `--` the script is exactly `command`, `XX_REST` is empty and `ctx.rest` is `[]`.
-
-What is after `--` is never in `"${@}"`. A command which doesn't mention `XX_REST` ignores it.
-
-### Forwarding to the children (a submenu command)
-
-The script passes `XX_REST` to the `xx` it calls. That `xx` does the same split, so the pattern is identical on every level:
-
-```ts
-[`skills`]: {
-  command: `
-set -e
-shopt -s expand_aliases && source ~/.bashrc
-xx --config "${ctx.configDir}/xx/skills/xx.ts" "\${XX_REST[@]}"
-`,
-  description: `submenu: skills`,
-},
-```
-
-- `shopt -s expand_aliases && source ~/.bashrc`: `xx` is an alias, a script doesn't have it otherwise.
-- `--config "${ctx.configDir}/..."`: the config of the child, by absolute path. `${ctx.configDir}` is filled by node, `\${XX_REST[@]}` is left for bash.
-- Always `"\${XX_REST[@]}"` with quotes and `[@]`: one word per argument. Never `\${XX_REST}` or `\${XX_REST[*]}`.
-- Don't forward `"\${@}"` to the child: those are the arguments of this command. Use them here (`\${1}`) or not at all.
-- Under `set -u` write `\${XX_REST[@]+"\${XX_REST[@]}"}`: `/bin/bash` of macOS is 3.2, where an empty array is an error with `set -u`.
-- The nested `xx` should be the last command (or keep its code: `CODE="\${?}"` ... `exit "\${CODE}"`), so the exit code of the leaf travels back. Stdin reaches the leaf on its own.
-- `source: true` submenus work the same; `XX_REST` exists only while the command runs.
-
-Old configs forward `"\${@}"` instead (`xx name sub arg`, no `--`). It still works, but can't tell levels apart: when you touch such a command, change it to `XX_REST`, and tell the user that the call changes to `xx name -- sub arg`.
-
-### A leaf using the rest itself
-
-`XX_REST` is not only for submenus. A command which wraps a tool can hand it over, also with a literal `--`:
-
-```ts
-build: { command: `npm run build -- "\${XX_REST[@]}"` },    // xx build -- --watch
-```
-
-### Checking it
-
-```sh
-"$XX" --gen a b -- c d -- e f      # the script of "a": XX_REST=('c' 'd' '--' 'e' 'f') at the top
-```
-
-`--gen` shows one level. For the next one run it with the config of the child and the rest: `"$XX" --config <child config> --gen c d -- e f`.
 
 ## Structure of a good config
 
@@ -436,6 +350,134 @@ Errors of the config (syntax, wrong shape) are printed by `--list` with the path
 
 - `"$XX" --env` shows all `XX_*` env vars with final values, `"$XX" --help` everything else.
 - Setup problems (`XX_NODE_BINARY`, md5 mismatch between `xx.sh` and the binary) and `xx --update` are for the user to handle in their own terminal.
+
+# Nested configs: calling a command deep in a tree of xx.ts files
+
+Advanced topic, a continuation of "Calling xx". Read it when a command of one config calls `xx` with another config (a "submenu"), and you have to run, or tell the user how to run, a command which lives a few configs deep.
+
+Everything below is shown on a working example which is part of this skill. Open the files, they are short:
+
+| File                                                                                 | What it is                                                                     |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| [nested/log.log](nested/log.log)                                                     | **The central one.** Seven calls and what every level received. Read it first. |
+| [nested/nested.sh](nested/nested.sh)                                                 | The seven calls. `log.log` is its output: `cd nested && /bin/bash nested.sh`.  |
+| [nested/xx.ts](nested/xx.ts)                                                         | Level 1: `hello`, `tools` (submenu, calls level 2).                            |
+| [nested/tools/xx.ts](nested/tools/xx.ts)                                             | Level 2: `say`, `docker` (submenu, calls level 3).                             |
+| [nested/tools/docker/xx.ts](nested/tools/docker/xx.ts)                               | Level 3: `up`, `down`, `present` (calls the script below).                     |
+| [nested/tools/docker/present_arguments.sh](nested/tools/docker/present_arguments.sh) | The target of all seven calls: prints the arguments it got.                    |
+
+```
+nested/xx.ts ── tools ──> nested/tools/xx.ts ── docker ──> nested/tools/docker/xx.ts ── present ──> present_arguments.sh
+```
+
+Every command of the example prints the config it comes from, its `${1}`...`${5}` and its `XX_REST`, so `log.log` shows exactly what reached which level.
+
+## The mechanism
+
+There is no "submenu" feature in `xx`. A submenu is an ordinary command whose script calls `xx` with the config of the next level:
+
+```ts
+// nested/xx.ts
+tools: {
+  command: `
+shopt -s expand_aliases && source ~/.bashrc
+xx --config "${ctx.configDir}/tools/xx.ts" "\${XX_REST[@]}"
+`,
+},
+```
+
+`--` in the command line separates the arguments of each level. Every `xx` splits what it got on the **first** `--`:
+
+- before it: name of the command of this level and the arguments of its script (`${1}`, `${2}`..., `ctx.args`),
+- after it (later `--` included): the bash array `XX_REST` in the script (`ctx.rest` in the config). The submenu passes it to the next `xx`, which splits it again.
+
+```
+xx [name [args]]  --  [name [args]]  --  [name [args]]
+└─── level 1 ───┘     └── level 2 ──┘     └── level 3 ──┘
+```
+
+From `log.log`, the call `xx tools x -- docker y z -- present a b c` (paths shortened):
+
+```
+command >nested/xx.ts: tools<                 ${1} >x<             XX_REST >docker y z -- present a b c<
+command >nested/tools/xx.ts: docker<          ${1} >y< ${2} >z<    XX_REST >present a b c<
+${0} >nested/tools/docker/present_arguments.sh<   ${1} >a< ${2} >b< ${3} >c<
+```
+
+## How to build the call to a particular command
+
+1. **Find the chain of configs.** Start with the config the user uses (level 1) and list it: `"$XX" --list`. A submenu is recognised by its script, not by its name: `"$XX" --gen <name>` (or the source of the config) shows a call of `xx --config "<path of the next config>" "${XX_REST[@]}"`. Follow that path: `"$XX" --config "<path>" --list`, and repeat until you reach the config which has the command you need.
+2. **Write one segment per level, joined with `--`**: the name of the submenu on every level you pass through, the target command in the last segment.
+3. **Arguments go right after the name they belong to**, in the same segment. Arguments of the target command are in the last segment. Usually only the last segment has any.
+
+```sh
+xx tools -- docker -- present a b c             # level 1: tools, level 2: docker, level 3: present with a b c
+xx tools x -- docker y z -- present a b c       # every level with its own arguments, present still gets only a b c
+xx 2 -- 2 -- 3 a b c                            # numbers from the menus work too, names are safer: numbers move
+xx tools -- docker -- present a b c -- not used # one "--" too many: the tail stays in XX_REST of the last level, unused
+```
+
+All four give `present_arguments.sh` the same `a b c`, compare them in `log.log`.
+
+**Arguments can be injected into every level along the way**, not only into the last one. Whatever stands between the name of a submenu and the next `--` becomes `${1}`, `${2}`... of the script of that submenu, and of that script only: the levels below never see it. In the second call above `tools` gets `x`, `docker` gets `y z`, `present` gets `a b c` (the third block of `log.log`):
+
+```
+xx tools x  --  docker y z  --  present a b c
+         │             │ │              │ │ │
+         │             │ │              └─┴─┴── ${1} ${2} ${3} of present      (level 3)
+         │             └─┴───────────────────── ${1} ${2}      of docker       (level 2)
+         └───────────────────────────────────── ${1}           of tools        (level 1)
+```
+
+This is how one call steers the whole path: an intermediate level can take, say, the name of an environment or a directory as its own argument, act on it (`export`, `cd`, pick which config to call next) and then forward `XX_REST` to the level below. Whether a level does anything with its arguments is decided by its script: read it (`--gen`) before injecting something, a submenu which only forwards ignores them, as `tools` and `docker` in the example do (they just print them).
+
+**The shortcut.** Every level is a complete config, so the chain can be entered at any level with `--config` (file, or directory with `xx.*`), and the levels above are simply not executed:
+
+```sh
+xx --config tools docker -- present a b c       # from level 2: one "--" less
+xx --config tools/docker present a b c          # from level 3: no "--" at all, an ordinary call
+```
+
+Use the full path from level 1 when the upper levels do something besides forwarding (set env vars, `cd`, check something): skipping them skips that work. Read their scripts before choosing the shortcut. When they only forward, both forms are equal; for the user prefer the full form through their alias (`ai tools -- docker -- present a b c`), it is what they type.
+
+## Running it yourself (no alias, no terminal)
+
+The same rule as in "Run a command", with one addition: the binary gets the whole line, the generated script only what is **before the first `--`** after the name (the arguments of level 1). The rest is already inside the generated script as `XX_REST`.
+
+```sh
+XX="${XX_BIN/#\~/$HOME}"
+
+# xx tools -- docker -- present a b c           level 1 has no arguments of its own
+FILE="$(XX_CONFIRM=false "$XX" tools -- docker -- present a b c < /dev/null)" && /bin/bash "$FILE"
+
+# xx tools x -- docker y z -- present a b c     level 1 has one: x
+FILE="$(XX_CONFIRM=false "$XX" tools x -- docker y z -- present a b c < /dev/null)" && /bin/bash "$FILE" x
+
+# the shortcut is an ordinary call of one config
+FILE="$(XX_CONFIRM=false "$XX" --config tools/docker present a b c < /dev/null)" && /bin/bash "$FILE" a b c
+```
+
+Only level 1 is started by you. The deeper levels are started by the scripts themselves, through the alias they load from `~/.bashrc`, so the whole chain runs and the exit code of the last command comes back to you.
+
+Traps:
+
+- **Name the command on every level.** An empty segment (`xx -- docker -- present`, `xx tools -- -- present`) and a missing last segment (`xx tools -- docker`, `xx tools`) open a menu on that level, which needs a terminal and fails without one.
+- **`--config` is not inherited.** It applies to the one `xx` it is given to, deeper levels name their config in the script of their parent. Relative `--config` is relative to the current directory, like in the two shortcut calls above (run in `nested/`).
+- **The command works in the directory you call it from**, on every level, not in the directory of its config.
+- **Check before running** what a level will do: `"$XX" --gen tools -- docker -- present a b c` prints the script of level 1 with the line `XX_REST=('docker' '--' 'present' 'a' 'b' 'c')` at the top. `--gen` shows one level; for the next one: `"$XX" --config tools --gen docker -- present a b c`.
+- **A literal `--` for the target command can't be given as its argument**, it would start another segment. The command has to take it from `XX_REST` itself (`npm run build -- "\${XX_REST[@]}"`).
+
+## Writing a submenu
+
+Use the scripts of `tools` and `docker` in the example as the pattern:
+
+- `shopt -s expand_aliases && source ~/.bashrc` first: `xx` is an alias, a script doesn't have it otherwise.
+- The next config by absolute path: `--config "${ctx.configDir}/..."` (filled by node when the config is loaded).
+- Forward `"\${XX_REST[@]}"`, exactly like this: with quotes and `[@]`, one word per argument. Never `"\${@}"`: those are the arguments of the submenu command itself.
+- Under `set -u` write `\${XX_REST[@]+"\${XX_REST[@]}"}`: `/bin/bash` of macOS is 3.2, where an empty array is an error with `set -u`.
+- Keep the nested `xx` the last command of the script, so its exit code is the exit code of the submenu.
+
+An older config may forward `"\${@}"` instead of `XX_REST`. Then levels are not separated with `--`, the call is `xx tools docker present a b c`. Look at the script of the submenu (`--gen`) to know which form a given level expects.
 
 # Migration and Automigration
 
