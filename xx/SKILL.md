@@ -57,13 +57,11 @@ FILE="$(XX_CONFIRM=false "$XX" "<name>" arg1 arg2 < /dev/null)"; CODE="$?"
 ```
 
 - Arguments are passed twice on purpose: to the binary (the config sees them as `ctx.args`) and to the script (`${1}`, `${2}`).
-- Nested menus: `--` separates the arguments of each nested `xx` (`a b -- c d -- e f`: `a` gets `b`, the `xx` called from its script gets `c d -- e f` and so on). Give the binary everything, the script only what is before the first `--`; the rest is already inside the generated script as the bash array `XX_REST`:
+- Nested menus (`a b -- c d -- e f`): give the binary everything, the script only what is before the first `--` (see "Nested menus: arguments for each level"):
 
   ```sh
   FILE="$(XX_CONFIRM=false "$XX" a b -- c d -- e f < /dev/null)" && /bin/bash "$FILE" b
   ```
-
-  A command which is a submenu passes it on: `xx --config "${ctx.configDir}/sub/xx.ts" "\${XX_REST[@]}"`. Nothing before `--` means "open the menu on this level", which needs a terminal: always name the command.
 
 - `XX_CONFIRM=false` skips the "Run command?" question of commands with `confirm: true`, which would fail without a terminal.
 - stdin of the script is yours to use: `echo data | /bin/bash "$FILE"`.
@@ -142,6 +140,86 @@ The trap when writing commands: `command` is a JS template literal which becomes
 - A backslash meant for bash has to be doubled (`\\n`, `\\.`).
 
 Order of the menu: sorted by `order`, and the sort is stable, so commands with the same or missing `order` are shown in the order they were defined.
+
+## Nested menus: arguments for each level
+
+`xx` has no "submenu" feature. A submenu is an ordinary command whose script calls `xx` with another config. Every level is a complete config which works also on its own, depth is not limited.
+
+### Passing arguments (the command line)
+
+`--` separates the arguments of each nested `xx`, one segment per level:
+
+```
+xx [options] [name [args]]  --  [name [args]]  --  [name [args]]  ...
+└──────── level 1 ────────┘     └── level 2 ──┘     └── level 3 ──┘
+```
+
+```sh
+xx a b -- c d -- e f     # "a" gets b, "c" gets d, "e" gets f
+xx a x y -- c -- e       # "a" gets x y, "c" and "e" get nothing
+xx -- c d                # nothing before "--": menu on level 1, then "c" with d on level 2
+xx a -- -- e f           # menu on level 2, "e" with f on level 3
+xx a --                  # the same as "xx a": level 2 shows its menu
+```
+
+- Without any `--` nothing is special: `xx name args`, as always.
+- An empty segment opens the menu of that level, which needs a terminal. You don't have one: name the command on every level.
+- Name or number works on every level. Quote arguments as usual, they reach their level untouched (spaces, quotes, `$`, `*`, leading dash).
+- `--config` belongs to one `xx` and is never inherited: only before the name of level 1 on the command line, deeper levels get it from the script of their parent.
+
+### What the script of a command gets
+
+`xx` splits its arguments on the **first** `--`:
+
+| Part                              | In the script            | In the config (`ctx`) |
+| --------------------------------- | ------------------------ | --------------------- |
+| before it, after the name         | `${1}`, `${2}`, `"${@}"` | `ctx.args`            |
+| after it (later `--` stay inside) | bash array `XX_REST`     | `ctx.rest`            |
+
+For `xx a b -- c d -- e f` the script of `a` has `${1}` = `b` and `XX_REST=(c d -- e f)`. The array is defined by one line which `xx` adds at the top of the generated script (visible in `--gen`), only when `--` was given. Without `--` the script is exactly `command`, `XX_REST` is empty and `ctx.rest` is `[]`.
+
+What is after `--` is never in `"${@}"`. A command which doesn't mention `XX_REST` ignores it.
+
+### Forwarding to the children (a submenu command)
+
+The script passes `XX_REST` to the `xx` it calls. That `xx` does the same split, so the pattern is identical on every level:
+
+```ts
+[`skills`]: {
+  command: `
+set -e
+shopt -s expand_aliases && source ~/.bashrc
+xx --config "${ctx.configDir}/xx/skills/xx.ts" "\${XX_REST[@]}"
+`,
+  description: `submenu: skills`,
+},
+```
+
+- `shopt -s expand_aliases && source ~/.bashrc`: `xx` is an alias, a script doesn't have it otherwise.
+- `--config "${ctx.configDir}/..."`: the config of the child, by absolute path. `${ctx.configDir}` is filled by node, `\${XX_REST[@]}` is left for bash.
+- Always `"\${XX_REST[@]}"` with quotes and `[@]`: one word per argument. Never `\${XX_REST}` or `\${XX_REST[*]}`.
+- Don't forward `"\${@}"` to the child: those are the arguments of this command. Use them here (`\${1}`) or not at all.
+- Under `set -u` write `\${XX_REST[@]+"\${XX_REST[@]}"}`: `/bin/bash` of macOS is 3.2, where an empty array is an error with `set -u`.
+- The nested `xx` should be the last command (or keep its code: `CODE="\${?}"` ... `exit "\${CODE}"`), so the exit code of the leaf travels back. Stdin reaches the leaf on its own.
+- `source: true` submenus work the same; `XX_REST` exists only while the command runs.
+
+Old configs forward `"\${@}"` instead (`xx name sub arg`, no `--`). It still works, but can't tell levels apart: when you touch such a command, change it to `XX_REST`, and tell the user that the call changes to `xx name -- sub arg`.
+
+### A leaf using the rest itself
+
+`XX_REST` is not only for submenus. A command which wraps a tool can hand it over, also with a literal `--`:
+
+```ts
+build: { command: `npm run build -- "\${XX_REST[@]}"` },    // xx build -- --watch
+```
+
+### Checking it
+
+```sh
+"$XX" --gen a b -- c d -- e f      # the script of "a": XX_REST=('c' 'd' '--' 'e' 'f') at the top
+```
+
+`--gen` shows one level. For the next one run it with the config of the child and the rest: `"$XX" --config <child config> --gen c d -- e f`.
 
 ## Structure of a good config
 
