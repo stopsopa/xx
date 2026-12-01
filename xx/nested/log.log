@@ -1,0 +1,175 @@
+generated with :
+~/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested szdz √ pwd
+/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested
+~/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested szdz √ /bin/bash nested.sh > log.log
+~/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested szdz √ 
+
+------------------------------
+NODE_OPTIONS= xx tools -- docker -- present a b c
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/xx.ts: tools<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >docker -- present a b c<
+
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/xx.ts: docker<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >present a b c<
+
+
+${0} >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/docker/present_arguments.sh<
+${1} >a<
+${2} >b<
+${3} >c<
+${4} ><
+${5} ><
+
+------------------------------
+NODE_OPTIONS= xx 2 -- 2 -- 3 a b c
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/xx.ts: tools<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >2 -- 3 a b c<
+
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/xx.ts: docker<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >3 a b c<
+
+
+${0} >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/docker/present_arguments.sh<
+${1} >a<
+${2} >b<
+${3} >c<
+${4} ><
+${5} ><
+
+------------------------------
+NODE_OPTIONS= xx tools x -- docker y z -- present a b c
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/xx.ts: tools<
+${1} >x<
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >docker y z -- present a b c<
+
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/xx.ts: docker<
+${1} >y<
+${2} >z<
+${3} ><
+${4} ><
+${5} ><
+XX_REST >present a b c<
+
+
+${0} >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/docker/present_arguments.sh<
+${1} >a<
+${2} >b<
+${3} >c<
+${4} ><
+${5} ><
+
+------------------------------
+NODE_OPTIONS= xx tools -- docker -- present a b c -- not used
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/xx.ts: tools<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >docker -- present a b c -- not used<
+
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/xx.ts: docker<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >present a b c -- not used<
+
+
+${0} >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/docker/present_arguments.sh<
+${1} >a<
+${2} >b<
+${3} >c<
+${4} ><
+${5} ><
+
+------------------------------
+NODE_OPTIONS= xx --config xx.ts tools -- docker -- present a b c
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/xx.ts: tools<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >docker -- present a b c<
+
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/xx.ts: docker<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >present a b c<
+
+
+${0} >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/docker/present_arguments.sh<
+${1} >a<
+${2} >b<
+${3} >c<
+${4} ><
+${5} ><
+
+------------------------------
+NODE_OPTIONS= xx --config tools docker -- present a b c
+
+command >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/xx.ts: docker<
+${1} ><
+${2} ><
+${3} ><
+${4} ><
+${5} ><
+XX_REST >present a b c<
+
+
+${0} >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/docker/present_arguments.sh<
+${1} >a<
+${2} >b<
+${3} >c<
+${4} ><
+${5} ><
+
+------------------------------
+NODE_OPTIONS= xx --config tools/docker present a b c
+
+${0} >/Users/szdz/Workspace/STOPSOPA__xx/STOPSOPA__xx/xx/nested/tools/docker/present_arguments.sh<
+${1} >a<
+${2} >b<
+${3} >c<
+${4} ><
+${5} ><
+
