@@ -272,7 +272,8 @@ code=0 sourced=L3-f-g h mine=mine" "${SHELL_BIN}: source: true on 3 levels"
   assert_eq "${OUT}" "code=0 left=nothing" "${SHELL_BIN}: XX_REST doesn't stay in the shell"
 
   # a sourced command called without "--" never sees XX_REST of somebody else
-  OUT="$("${SHELL_BIN}" -c 'XX_REST=(mine); source "${0}" "${@}"; echo "code=${?}"' \
+  # (level 2 gets nothing, so it opens its menu: Esc, otherwise it waits for a key in a real terminal)
+  OUT="$(XX_TEST_KEYS="esc" "${SHELL_BIN}" -c 'XX_REST=(mine); source "${0}" "${@}"; echo "code=${?}"' \
     "${XXSH}" --config "${CFG}" sa b 2> /dev/null < /dev/null | head -n 1)"
   assert_eq "${OUT}" "L1 sa: args=[b] rest=" "${SHELL_BIN}: sourced command without --"
 done
