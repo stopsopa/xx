@@ -53,8 +53,12 @@ type Command = {
 type Commands = Record<string, Command>;
 
 type Ctx = {
-  // arguments given after the name of the command: xx <name> [args]
+  // arguments given after the name of the command, up to the first "--": xx <name> [args]
   args: string[];
+  // everything after the first "--": arguments for xx called from the script (nested menu),
+  // the same as bash array XX_REST in the script:
+  //   command: `xx --config "${ctx.configDir}/sub/xx.ts" "\${XX_REST[@]}"`
+  rest: string[];
   // directory xx was called in. The script of the command is executed there,
   // also when this file lives somewhere else (xx --config <path>, XX_CONFIG)
   cwd: string;

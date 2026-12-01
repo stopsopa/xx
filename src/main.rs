@@ -68,8 +68,19 @@ Usage:
   xx                         open the menu
   xx <name|number> [args]    run command directly, args are passed to its script (${{1}}, ${{2}} ...)
                              number is the one shown in the menu
-  xx -- [args]               open the menu and pass args to the script of selected command
   echo data | xx <name>      stdin is passed to the script
+
+  xx [name [args]] -- [name [args]] -- ...
+                             nested menus: \"--\" ends the arguments of this xx, what follows belongs
+                             to xx called from the script of the command (and so on, any depth).
+                             The script gets only its own args as ${{1}}, ${{2}} ..., the rest is in
+                             bash array XX_REST (later \"--\" stay in it). A command which is
+                             a submenu passes it on:
+                               xx --config \"${{ctx.configDir}}/sub/xx.ts\" \"\\${{XX_REST[@]}}\"
+                             Nothing before \"--\" = open the menu on this level:
+                               xx a b -- c d -- e f    a gets b, c gets d, e gets f
+                               xx -- c d               menu here, then c gets d on the next level
+                               xx a --                 the same as: xx a
 
   xx --config <path> ...     use this config instead of searching for one. Has to be given
                              before the name of the command, works with everything above
@@ -117,8 +128,9 @@ Config format:
   }});
 
   setup is always {{}} (\"...setup\" at the end of old configs still works),
-  ctx is {{ args, cwd, configPath, configDir }}. The function may be async.
-    args        arguments given after the name of the command
+  ctx is {{ args, rest, cwd, configPath, configDir }}. The function may be async.
+    args        arguments given after the name of the command, up to the first \"--\"
+    rest        everything after the first \"--\" (the same as XX_REST in the script)
     cwd         directory xx was called in, the script is executed there
     configPath  absolute path of the config in use
     configDir   directory of the config, to reach files living next to it:
@@ -126,7 +138,7 @@ Config format:
 
 Fields of a command, only \"command\" is required:
   command      string   required. Shell script, written to a file and executed with /bin/bash.
-                        Arguments of xx are its ${{1}}, ${{2}} ...
+                        Arguments of xx (up to the first \"--\") are its ${{1}}, ${{2}} ...
   description  string   default: name of the command.
                         Shown under the menu for the selected row
   confirm      boolean  default: false = run straight away.
@@ -437,8 +449,9 @@ fn load_or_fail(
     located: &locate::Located,
     cwd: &Path,
     args: &[String],
+    rest: &[String],
 ) -> Vec<model::Command> {
-    let list = loader::load(node, &located.config, cwd, args).unwrap_or_else(|e| fail(&e));
+    let list = loader::load(node, &located.config, cwd, args, rest).unwrap_or_else(|e| fail(&e));
     if list.is_empty() {
         fail(&format!(
             "no commands defined in >{}<",
@@ -504,7 +517,7 @@ fn write_generated(path: &Path, content: &str) -> Result<(), String> {
 fn list(node: &node::Node, json: bool) {
     let cwd = cwd();
     let located = locate_or_fail(&cwd);
-    let list = load_or_fail(node, &located, &cwd, &[]);
+    let list = load_or_fail(node, &located, &cwd, &[], &[]);
 
     if json {
         let items: Vec<serde_json::Value> = list
@@ -668,15 +681,39 @@ fn init(kind: &str, target: Option<&str>) {
     );
 }
 
+// one argument as a single quoted word of bash / zsh: nothing inside is interpreted
+fn shell_quote(arg: &str) -> String {
+    format!("'{}'", arg.replace('\'', "'\\''"))
+}
+
+/**
+ * Final content of the generated script.
+ *
+ * Without "--" in the command line it is the script of the command, byte for byte.
+ * With "--" one line is added at the top: bash array XX_REST with everything after the first "--".
+ * An env var can't carry an array, and the script has to work also when it is sourced,
+ * that is why the array is defined by the script itself.
+ */
+fn script(command: &str, rest: Option<&[String]>) -> String {
+    match rest {
+        None => command.to_string(),
+        Some(rest) => {
+            let words: Vec<String> = rest.iter().map(|a| shell_quote(a)).collect();
+            format!("XX_REST=({})\n{command}", words.join(" "))
+        }
+    }
+}
+
 /**
  * Main flow: pick command, write its script.
  *
- *   what      - Some(name or number) when given in command line, None = menu
- *   args      - arguments for the final script (only passed to config as context here,
- *               xx.sh is the one passing them to the script)
+ *   input     - what to run (name, number or the menu), its arguments and what is left
+ *               for nested xx, see split(). Arguments are only passed to the config as context
+ *               here, xx.sh is the one passing them to the script
  *   gen_only  - xx --gen: write and print the script, no confirmation, nothing will be executed
  */
-fn run(node: &node::Node, what: Option<&str>, args: &[String], gen_only: bool) -> ! {
+fn run(node: &node::Node, input: &Input, gen_only: bool) -> ! {
+    let what = input.what;
     let cwd = cwd();
     let located = locate_or_fail(&cwd);
 
@@ -685,7 +722,7 @@ fn run(node: &node::Node, what: Option<&str>, args: &[String], gen_only: bool) -
         let _ = fs::remove_file(&located.generated);
     }
 
-    let list = load_or_fail(node, &located, &cwd, args);
+    let list = load_or_fail(node, &located, &cwd, input.args, input.rest.unwrap_or(&[]));
 
     let mut term: Option<Box<dyn menu::Term>> = None;
 
@@ -716,8 +753,10 @@ fn run(node: &node::Node, what: Option<&str>, args: &[String], gen_only: bool) -
         }
     };
 
+    let content = script(&command.command, input.rest);
+
     let write = || {
-        if let Err(e) = write_generated(&located.generated, &command.command) {
+        if let Err(e) = write_generated(&located.generated, &content) {
             fail(&e);
         }
     };
@@ -728,7 +767,7 @@ fn run(node: &node::Node, what: Option<&str>, args: &[String], gen_only: bool) -
         println!(
             "xx: script generated >{}<, content:\n{}\n",
             located.generated.display(),
-            command.command
+            content
         );
         exit(EXIT_RUN);
     }
@@ -820,12 +859,38 @@ fn option_hint(what: &str) -> String {
     }
 }
 
-// splits "[name|number] [args...]" / "-- [args...]" into what to run and arguments of the script
-fn split(args: &[String]) -> (Option<&str>, &[String]) {
-    match args.first().map(String::as_str) {
-        None => (None, args),
-        Some("--") => (None, &args[1..]),
-        Some(name) => (Some(name), &args[1..]),
+// arguments of one xx, after its own options were removed
+struct Input<'a> {
+    // name or number of the command, None = menu
+    what: Option<&'a str>,
+    // arguments of the script of that command
+    args: &'a [String],
+    // everything after the first "--": arguments of xx called from that script (nested menu).
+    // None = there was no "--" at all
+    rest: Option<&'a [String]>,
+}
+
+/**
+ * Splits "[name|number [args...]] [-- rest...]" on the FIRST "--".
+ * Later "--" stay in rest untouched: nested xx repeats the same split, one segment per level.
+ * Nothing before "--" means the menu.
+ */
+fn split(args: &[String]) -> Input<'_> {
+    let (own, rest) = match args.iter().position(|a| a == "--") {
+        Some(i) => (&args[..i], Some(&args[i + 1..])),
+        None => (args, None),
+    };
+    match own.split_first() {
+        Some((name, args)) => Input {
+            what: Some(name.as_str()),
+            args,
+            rest,
+        },
+        None => Input {
+            what: None,
+            args: own,
+            rest,
+        },
     }
 }
 
@@ -860,12 +925,67 @@ fn main() {
         Some("--init") => init(args.get(1).map(String::as_str).unwrap_or("ts"), None),
         Some("--esm") => init("ts", args.get(1).map(String::as_str)),
         Some("--gen") => {
-            let (what, rest) = split(&args[1..]);
-            run(&node, what, rest, true);
+            run(&node, &split(&args[1..]), true);
         }
         _ => {
-            let (what, rest) = split(&args);
-            run(&node, what, rest, false);
+            run(&node, &split(&args), false);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn split_without_separator_is_what_it_always_was() {
+        let args = words(&["name", "a", "b"]);
+        let input = split(&args);
+        assert_eq!(input.what, Some("name"));
+        assert_eq!(input.args, &words(&["a", "b"])[..]);
+        assert!(input.rest.is_none());
+
+        let args = words(&[]);
+        let input = split(&args);
+        assert_eq!(input.what, None);
+        assert!(input.args.is_empty());
+        assert!(input.rest.is_none());
+    }
+
+    #[test]
+    fn split_on_the_first_separator_only() {
+        let args = words(&["a", "b", "--", "c", "d", "--", "e", "f"]);
+        let input = split(&args);
+        assert_eq!(input.what, Some("a"));
+        assert_eq!(input.args, &words(&["b"])[..]);
+        assert_eq!(input.rest.unwrap(), &words(&["c", "d", "--", "e", "f"])[..]);
+    }
+
+    #[test]
+    fn split_empty_segments() {
+        let args = words(&["--", "c", "d"]);
+        let input = split(&args);
+        assert_eq!(input.what, None);
+        assert!(input.args.is_empty());
+        assert_eq!(input.rest.unwrap(), &words(&["c", "d"])[..]);
+
+        let args = words(&["a", "--"]);
+        let input = split(&args);
+        assert_eq!(input.what, Some("a"));
+        assert!(input.rest.unwrap().is_empty());
+    }
+
+    #[test]
+    fn script_gets_rest_as_quoted_array() {
+        assert_eq!(script("echo x", None), "echo x");
+        assert_eq!(script("echo x", Some(&[])), "XX_REST=()\necho x");
+        assert_eq!(
+            script("echo x", Some(&words(&["a b", "it's", "$HOME", "*", "--", "-x"]))),
+            "XX_REST=('a b' 'it'\\''s' '$HOME' '*' '--' '-x')\necho x"
+        );
     }
 }

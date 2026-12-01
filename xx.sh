@@ -11,8 +11,11 @@
 # Usage:
 #   xx                         open the menu
 #   xx <name|number> [args]    run command directly, args are passed to its script
-#   xx -- [args]               open the menu and pass args to script of selected command
 #   echo data | xx <name>      stdin is passed to the script
+#   xx [name [args]] -- [name [args]] -- ...
+#                              nested menus: "--" ends the arguments of this xx, what follows is for
+#                              xx called from the script of the command (bash array XX_REST there).
+#                              Nothing before "--" = open the menu on this level
 #   xx --help                  the rest of the options
 #
 # Why it is sourced: command with "source: true" in the config has to be executed in the current
@@ -227,6 +230,13 @@ __xx_source() {
   local __XX_FILE="${1}"
   shift
 
+  # The generated script defines XX_REST (arguments after "--", for nested xx) when "--" was given.
+  # Local here: the sourced script assigns to this one, so nothing is left in the shell of the user
+  # when the function returns, and XX_REST of the script which called us (nested xx) is not touched.
+  # Without "--" it is an empty array: XX_REST of somebody else is never seen by the script.
+  local -a XX_REST
+  XX_REST=()
+
   if [ -n "${ZSH_VERSION}" ]; then
     setopt localoptions localtraps
     trap 'return 130' INT
@@ -362,10 +372,27 @@ EEE
   __XX_GENERATED="$(__xx_bin "${@}" < /dev/null)"
   __XX_CODE="${?}"
 
-  # drop the name of the command (or --), what is left are arguments for the script
-  if [[ "${#}" -gt 0 ]]; then
+  # drop the name of the command (nothing before "--" = the menu, there is no name to drop)
+  if [[ "${#}" -gt 0 && "${1}" != "--" ]]; then
     shift
   fi
+
+  # Arguments for the script: only up to the first "--". What is after it belongs to xx called
+  # from the script (nested menu), the binary put it into the script as array XX_REST.
+  # Done by rotating positional parameters: no array needed, the same code for bash 3.2 and zsh.
+  local __XX_LEFT="${#}"
+  local __XX_OWN="1"
+  while [[ "${__XX_LEFT}" -gt 0 ]]; do
+    if [[ "${1}" = "--" ]]; then
+      __XX_OWN=""
+    fi
+    if [[ -n "${__XX_OWN}" ]]; then
+      set -- "${@:2}" "${1}"
+    else
+      shift
+    fi
+    __XX_LEFT="$((__XX_LEFT - 1))"
+  done
 
   case "${__XX_CODE}" in
     0)

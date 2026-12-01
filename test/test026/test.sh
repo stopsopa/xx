@@ -21,7 +21,7 @@ module.exports = (setup, ctx) => ({
     command: `echo "ctx: args=${ctx.args.join("+")} cwd=${ctx.cwd} configPath=${ctx.configPath} configDir=${ctx.configDir} shared=${shared.text}"`,
   },
   tool: {
-    command: `/bin/bash "${ctx.configDir}/xx/tool.sh" "\${@}"`,
+    command: `/bin/bash "${ctx.configDir}/xx/tool.sh" "\${@}" "\${XX_REST[@]}"`,
     description: `runs <% name %>`,
   },
   first: { command: `echo first`, order: -1 },
@@ -198,7 +198,7 @@ code=0" "${SHELL_BIN}: --list"
   assert_contains "$(xx "--config \"${CFG}\" --gen marker")" 'echo "marker of menu.cjs"' "${SHELL_BIN}: --gen"
   assert_contains "$(xx "--config \"${CFG}\" --env")" ">${CFG}< (from --config, it wins)" "${SHELL_BIN}: --env"
 
-  # menu, arguments after --
+  # menu, what is after -- is in XX_REST (test/test027)
   OUT="$(XX_TEST_KEYS="tool,enter" xx "--config \"${CFG}\" -- a b" 2>&1 | tail -n 2)"
   assert_eq "${OUT}" "tool: pwd=${PROJECT} args=a b
 code=0" "${SHELL_BIN}: menu with --config"

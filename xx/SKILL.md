@@ -57,6 +57,14 @@ FILE="$(XX_CONFIRM=false "$XX" "<name>" arg1 arg2 < /dev/null)"; CODE="$?"
 ```
 
 - Arguments are passed twice on purpose: to the binary (the config sees them as `ctx.args`) and to the script (`${1}`, `${2}`).
+- Nested menus: `--` separates the arguments of each nested `xx` (`a b -- c d -- e f`: `a` gets `b`, the `xx` called from its script gets `c d -- e f` and so on). Give the binary everything, the script only what is before the first `--`; the rest is already inside the generated script as the bash array `XX_REST`:
+
+  ```sh
+  FILE="$(XX_CONFIRM=false "$XX" a b -- c d -- e f < /dev/null)" && /bin/bash "$FILE" b
+  ```
+
+  A command which is a submenu passes it on: `xx --config "${ctx.configDir}/sub/xx.ts" "\${XX_REST[@]}"`. Nothing before `--` means "open the menu on this level", which needs a terminal: always name the command.
+
 - `XX_CONFIRM=false` skips the "Run command?" question of commands with `confirm: true`, which would fail without a terminal.
 - stdin of the script is yours to use: `echo data | /bin/bash "$FILE"`.
 - `source: true` commands (exit code 55) are meant to change the user's interactive shell (`cd`, `source venv/bin/activate`, `export`). Sourcing them in your shell has no effect for the user: tell the user to run `xx <name>` instead.
@@ -76,7 +84,7 @@ Commands can be destructive or outward-facing (deploy, publish, delete). `confir
 ```ts
 // xx.ts - "export default". In xx.cjs: "module.exports = (setup, ctx) => { ... }"
 export default (setup, ctx) => {
-  // may be async. ctx = { args, cwd, configPath, configDir }
+  // may be async. ctx = { args, rest, cwd, configPath, configDir }
   return {
     "docker up": {
       command: `
@@ -110,7 +118,8 @@ Fields of a command, only `command` is required:
 
 | Field        | What it is                                                                                               |
 | ------------ | -------------------------------------------------------------------------------------------------------- |
-| `args`       | Arguments given after the name of the command (never `--config <path>`).                                 |
+| `args`       | Arguments given after the name of the command, up to the first `--` (never `--config <path>`).           |
+| `rest`       | Everything after the first `--`: arguments for `xx` called from the script. `XX_REST` in the script.     |
 | `cwd`        | Directory xx was called in. The script is executed there.                                                |
 | `configPath` | Absolute path of the config in use.                                                                      |
 | `configDir`  | Absolute path of its directory. The way to reach files living next to the config, never a relative path. |

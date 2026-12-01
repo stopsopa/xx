@@ -208,8 +208,9 @@ Limits:
 ```sh
 xx                          # open the menu
 xx <name|number> [args]     # run command directly, number is the one shown in the menu
-xx -- [args]                # open the menu and pass args to the picked command
 echo data | xx <name>       # stdin goes to the script of the command
+
+xx a b -- c d -- e f        # nested menus: "--" separates arguments of each nested xx
 
 xx --config <path> ...      # use this config instead of searching for one (before anything else)
 
@@ -314,7 +315,7 @@ type Command = {
   order?: number;
 };
 
-type Ctx = { args: string[]; cwd: string; configPath: string; configDir: string };
+type Ctx = { args: string[]; rest: string[]; cwd: string; configPath: string; configDir: string };
 
 export default (setup: Record<string, Command>, ctx: Ctx): Record<string, Command> => {
   return {
@@ -347,8 +348,9 @@ The same in CommonJS (`xx.cjs`, or `xx.js`): `module.exports = (setup, ctx) => {
 
 - It is plain JavaScript executed by node, so the script can be built any way you like: `process.env`, imports, shared snippets, computed names. `${...}` is filled when the config is loaded, `\${...}` is left for bash.
 - The function can be `async` (can return a Promise).
-- `ctx` is `{ args, cwd, configPath, configDir }`:
-  - `args`: arguments given after the name of the command.
+- `ctx` is `{ args, rest, cwd, configPath, configDir }`:
+  - `args`: arguments given after the name of the command, up to the first `--`.
+  - `rest`: everything after the first `--`, the same as `XX_REST` in the script (see [Nested menus](#nested-menus)). Always an array.
   - `cwd`: directory `xx` was called in. The script is executed there.
   - `configPath`: absolute path of the config in use.
   - `configDir`: absolute path of its directory, to reach files living next to the config (see [`--config`](#--config-one-config-used-from-any-directory)).
@@ -468,11 +470,16 @@ The same as [`--config <path>`](#--config-one-config-used-from-any-directory): f
 
 ## Arguments and stdin
 
-Everything after the name of the command is passed to the script as `${1}`, `${2}`...:
+Everything after the name of the command, up to the first `--`, is passed to the script as `${1}`, `${2}`...:
 
 ```sh
 xx "docker up" first "second with spaces"
-xx -- first                 # pick the command from the menu, then run it with the argument
+```
+
+What is after `--` is not lost, the script has it in the bash array `XX_REST` (see [Nested menus](#nested-menus)). To pass it to a tool together with a literal `--`:
+
+```ts
+build: { command: `npm run build -- "\${XX_REST[@]}"` },     // xx build -- --watch
 ```
 
 Stdin of `xx` is stdin of the script. The menu and the "Run command?" question read keys from the terminal directly, so they work also when stdin is a pipe:
@@ -481,6 +488,45 @@ Stdin of `xx` is stdin of the script. The menu and the "Run command?" question r
 cat dump.sql | xx "db import"
 xx "db import" < dump.sql
 ```
+
+## Nested menus
+
+`xx` has no "submenu" feature, it doesn't need one: a command whose script calls `xx` with another config is a submenu. Every level is a complete config which works also on its own, depth is not limited.
+
+`--` in the command line separates the arguments of each nested `xx`, one segment per level:
+
+```
+xx [options] [name [args]]  --  [name [args]]  --  [name [args]]  ...
+└──────── level 1 ────────┘     └── level 2 ──┘     └── level 3 ──┘
+```
+
+`xx` takes its own segment (up to the first `--`) and handles it as always: name of the command and arguments of its script. Everything after the first `--` (later `--` included) is put untouched into the bash array `XX_REST`, defined at the top of the generated script. A command which is a submenu passes it on, and the nested `xx` repeats the same split:
+
+```ts
+// /path/to/ai/xx.ts                         alias ai='xx --config "/path/to/ai/xx.ts"'
+[`skills`]: {
+  command: `
+set -e
+shopt -s expand_aliases && source ~/.bashrc
+xx --config "${ctx.configDir}/xx/skills/xx.ts" "\${XX_REST[@]}"
+`,
+},
+```
+
+```sh
+ai skills -- search tabs    # level 1: "skills", level 2: "search" with the argument "tabs"
+ai a x y -- b z -- c        # "a" gets x y, "b" gets z, "c" gets nothing
+ai -- search tabs           # nothing before "--": menu on level 1, then "search tabs" on level 2
+ai skills -- -- c           # menu on level 2, "c" on level 3
+ai skills --                # the same as "ai skills": level 2 shows its menu
+```
+
+- The script gets only its own arguments as `${1}`, `${2}`..., never the rest. `ctx.args` and `ctx.rest` are the same two lists for the config.
+- Without `--` nothing changes: there is no `XX_REST` line and the script is exactly the script of the command. `xx --gen name args -- rest` shows the script with the line.
+- `xx` doesn't know which command is a submenu. A command which doesn't use `XX_REST` simply ignores what was after `--`.
+- `source: true` works the same (bash and zsh): `XX_REST` exists only while the command runs, it is not left in your shell and an `XX_REST` of your own is not changed.
+- `/bin/bash` of macOS is 3.2, where `"${XX_REST[@]}"` of an empty array is an error under `set -u`. A script with `set -u` has to say `${XX_REST[@]+"${XX_REST[@]}"}`.
+- `--config` is an option of one `xx`, it is never inherited by the nested one: every level names its own config.
 
 ## `source: true`
 

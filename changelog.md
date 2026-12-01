@@ -2,6 +2,13 @@
 
 Each release has its own `## vX.Y.Z` section. The release workflow copies the section matching the pushed tag to the top of the GitHub release page (`bash/release_notes.sh`), so add the section before running `tag.sh`.
 
+## v2.0.0
+
+- **Nested menus, `--` per level** (breaking): `xx a b -- c d -- e f`. `--` ends the arguments of this `xx`: the script of `a` gets only `b` as `${1}`, everything after the first `--` (`c d -- e f`) is in the bash array `XX_REST`, defined at the top of the generated script. A command which is a submenu passes it to the `xx` it calls (`xx --config "${ctx.configDir}/sub/xx.ts" "\${XX_REST[@]}"`), which splits it the same way, to any depth. Nothing before `--` opens the menu on that level. See "Nested menus" in `README.md`.
+- **Breaking**: `xx -- args` used to mean "open the menu, pass `args` to the picked command", and `xx name a -- b` passed `--` and `b` to the script. Now what follows `--` is never in `${1}`, `${2}`..., it is in `XX_REST`. A command which wants it says so: `tool "\${@}" "\${XX_REST[@]}"`, or `npm run build -- "\${XX_REST[@]}"` to give a tool its literal `--`.
+- **`ctx.rest`**: new, everything after the first `--` (always an array). `ctx.args` are the arguments up to it.
+- Calls without `--` behave exactly as before, the generated script is unchanged.
+
 ## v1.1.0
 
 - **`xx --config <path>`** and **`XX_CONFIG`**: new. Use given config instead of searching for one (`.git/xx.*`, `./xx.*`, `~/xx.*` are skipped, no fallback). `<path>` is a file (any name, extension `.ts` `.js` `.mjs` `.cjs`) or a directory with `xx.*`. The command is still executed in the directory where `xx` was called, so one config with general purpose tools can be used from anywhere: `alias ai='xx --config "/path/to/ai/xx.ts"'`. `--config` has to be given before the name of the command and never reaches the command; it wins over `XX_CONFIG`.

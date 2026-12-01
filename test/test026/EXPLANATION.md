@@ -8,5 +8,5 @@ The config lives in one directory (with a space in its name) together with a scr
 - `ctx.args` (without `--config`), `ctx.cwd`, `ctx.configPath`, `ctx.configDir`, relative `require` in the config, `ctx.configDir` without `--config`.
 - Generated script: in the temp directory, one file per (directory, config), nothing in `.git` of the current directory changes and nothing is written next to the config. Without `--config` it is where it always was.
 - Menu shows the path of the config only when it was pointed directly; `--env`, `--help`.
-- Through `xx.sh` in bash and zsh: the command is executed in the directory `xx` was called in, the script never gets `--config`, `--config` after the name goes to the command, `--list` / `--gen` / `--env`, the menu with `--`, `confirm: true`, `source: true`.
+- Through `xx.sh` in bash and zsh: the command is executed in the directory `xx` was called in, the script never gets `--config`, `--config` after the name goes to the command, `--list` / `--gen` / `--env`, the menu with `--` (what follows is in `XX_REST`), `confirm: true`, `source: true`.
 - Nested call: `--config` is not inherited, exported `XX_CONFIG` is.

@@ -24,17 +24,20 @@ pub fn load(
     config: &Path,
     cwd: &Path,
     args: &[String],
+    rest: &[String],
 ) -> Result<Vec<model::Command>, String> {
     let config_str = config.to_string_lossy().to_string();
 
     let args_json: Vec<String> = args.iter().map(|a| json_string(a)).collect();
+    let rest_json: Vec<String> = rest.iter().map(|a| json_string(a)).collect();
     let config_dir = config
         .parent()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
     let ctx = format!(
-        r#"{{"args":[{}],"cwd":{},"configPath":{},"configDir":{}}}"#,
+        r#"{{"args":[{}],"rest":[{}],"cwd":{},"configPath":{},"configDir":{}}}"#,
         args_json.join(","),
+        rest_json.join(","),
         json_string(&cwd.to_string_lossy()),
         json_string(&config_str),
         json_string(&config_dir),

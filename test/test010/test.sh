@@ -6,6 +6,7 @@ module.exports = () => ({
   one: { command: `echo one \${1}`, confirm: false },
   two: { command: `echo two \${1}`, confirm: false },
   three: { command: `echo three \${1}`, confirm: false },
+  rest: { command: `echo "rest >\${*}< >\${XX_REST[*]}<"`, confirm: false },
   "docker up": { command: `echo docker \${1}`, confirm: false },
 });
 EEE
@@ -31,8 +32,10 @@ assert_eq "${?}" "130" "esc cancels also when a filter is typed in"
 XX_TEST_KEYS="zzz,enter,enter" "${BIN}" > /dev/null 2>&1
 assert_eq "${?}" "130" "enter does nothing when filter matches no row"
 
-OUT="$(XX_TEST_KEYS="down,enter" /bin/bash -c "source \"${XXSH}\" -- ARG" 2>/dev/null)"
-assert_eq "${OUT}" "two ARG" "xx -- ARG passes args to command picked from the menu"
+# nothing before "--" = the menu. What is after "--" is not for the picked command,
+# it is for xx called from its script (XX_REST, see test/test027)
+OUT="$(XX_TEST_KEYS="rest,enter" /bin/bash -c "source \"${XXSH}\" -- ARG" 2>/dev/null)"
+assert_eq "${OUT}" "rest >< >ARG<" "xx -- ARG: menu, ARG is left for the next level"
 
 echo "  XX_TEST_KEYS=down,down,enter xx"
 exit 0
