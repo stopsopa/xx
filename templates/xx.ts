@@ -12,6 +12,9 @@
 //    shopt -s expand_aliases && source ~/.bashrc
 // after that just do:
 //   xx <command_name>
+// to make a command a submenu (xx with another config), pass XX_REST to it, not "\${@}":
+//   xx --config "${ctx.configDir}/xx/skills/xx.ts" "\${XX_REST[@]}"
+// call: xx <command_name> -- <command of the other config> [args]   (see command "submenu" below)
 const S = "\\";
 const GRAY = "\x1b[38;5;244m",
   BLACK = "\x1b[30m",
@@ -135,6 +138,20 @@ EEE
 # /bin/bash "${ctx.configDir}/xx/tool.sh" "\${@}"
 `,
       description: `values of ctx: args, cwd, configPath, configDir`,
+    },
+    // submenu: a command which calls xx with another config. "--" separates arguments of each level:
+    //   xx submenu a -- search tabs     this script gets "a" as \${1}, XX_REST is (search tabs),
+    //                                   xx/skills/xx.ts runs its command "search" with "tabs"
+    //   xx submenu                      nothing after the name: the menu of xx/skills/xx.ts
+    // forward "\${XX_REST[@]}", never "\${@}": those are the arguments of this command
+    // with "set -u" use: \${XX_REST[@]+"\${XX_REST[@]}"}   (bash 3.2 of macOS fails on empty array)
+    [`submenu`]: {
+      command: `
+set -e
+shopt -s expand_aliases && source ~/.bashrc
+xx --config "${ctx.configDir}/xx/skills/xx.ts" "\${XX_REST[@]}"
+`,
+      description: `nested menu: xx submenu -- <command of xx/skills/xx.ts> [args]`,
     },
     [`yarn`]: {
       command: `
