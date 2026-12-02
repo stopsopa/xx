@@ -9,6 +9,7 @@ metadata:
   created: "2026-11-23 00:07:53"
 ---
 
+
 # xx
 
 `xx` is a per-project menu of named shell commands. The config is a JS/TS file exporting a function which returns `{ "command name": { command: "<bash script>", ... } }`. A human types `xx` (interactive menu) or `xx <name> [args]`; the script of that command is written to a file and executed with `/bin/bash`.
