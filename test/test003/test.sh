@@ -1,73 +1,148 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
+# xx one: where the generated script is written
+
 CONFIG='module.exports = () => ({ one: { command: `echo one`, confirm: false } });'
+USER_ID="$(id -u)"
+
+# prints "<directory>/*.sh" for a path of a script directly in that directory, otherwise the path itself:
+# name of the script is a hash, only the directory can be compared
+in_dir() {
+  local FILE
+  FILE="$(cat)"
+  if [[ "${FILE}" == "${1}/"*.sh && "${FILE#"${1}/"}" != */* ]]; then
+    echo "${1}/*.sh"
+  else
+    echo "${FILE}"
+  fi
+}
 
 # ./xx.cjs, no .git -> ${XX_TMP}/xx-<uid>/<hash of pwd>.sh
 echo "${CONFIG}" > xx.cjs
+
+COMMAND='"${BIN}" one | in_dir "${TMP_GEN_DIR}"'
+EXPECTED_STDOUT="${TMP_GEN_DIR}/*.sh"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "./xx.cjs without .git: the script is in the tmp directory"
+
 FIRST="$("${BIN}" one)"
-if [[ "${FIRST}" != "${TMP_GEN_DIR}/"*.sh ]]; then
-  fail "./xx.cjs without .git: expected file in >${TMP_GEN_DIR}< got >${FIRST}<"
-fi
-assert_eq "$(cat "${FIRST}")" "echo one" "content of the script in tmp"
-assert_eq "$(ls -ld "${TMP_GEN_DIR}" | cut -c1-10)" "drwx------" "tmp directory is private"
-assert_eq "$("${BIN}" one)" "${FIRST}" "the same directory, the same file"
+
+COMMAND='cat "${FIRST}"'
+EXPECTED_STDOUT="echo one"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "content of the script in tmp"
+
+COMMAND='ls -ld "${TMP_GEN_DIR}" | cut -c1-10'
+EXPECTED_STDOUT="drwx------"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "tmp directory is private"
+
+COMMAND='"${BIN}" one'
+EXPECTED_STDOUT="${FIRST}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "the same directory, the same file"
 
 # other directory -> other file, two terminals can't overwrite each other's script
-mkdir "${WORK}/other"
+mkdir "${WORK}/other" || fail "mkdir other"
 cp xx.cjs "${WORK}/other/xx.cjs"
-SECOND="$(cd "${WORK}/other" && "${BIN}" one)"
-if [[ "${SECOND}" != "${TMP_GEN_DIR}/"*.sh || "${SECOND}" == "${FIRST}" ]]; then
-  fail "other directory: expected different file in >${TMP_GEN_DIR}< got >${SECOND}< (first >${FIRST}<)"
-fi
+
+COMMAND='cd "${WORK}/other" && "${BIN}" one | in_dir "${TMP_GEN_DIR}"'
+EXPECTED_STDOUT="${TMP_GEN_DIR}/*.sh"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "other directory: the script is in the tmp directory"
+
+COMMAND='cd "${WORK}/other" && "${BIN}" one | lacks "${FIRST}"'
+EXPECTED_STDOUT="lacks"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "other directory: other file"
 
 # XX_TMP not defined: TMPDIR of the system is used
-mkdir "${WORK}/systmp"
-THIRD="$(unset XX_TMP; TMPDIR="${WORK}/systmp" "${BIN}" one)"
-if [[ "${THIRD}" != "${WORK}/systmp/xx-$(id -u)/"*.sh ]]; then
-  fail "without XX_TMP: expected file in >${WORK}/systmp/xx-$(id -u)< got >${THIRD}<"
-fi
+mkdir "${WORK}/systmp" || fail "mkdir systmp"
+
+COMMAND='unset XX_TMP; TMPDIR="${WORK}/systmp" "${BIN}" one | in_dir "${WORK}/systmp/xx-${USER_ID}"'
+EXPECTED_STDOUT="${WORK}/systmp/xx-${USER_ID}/*.sh"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "without XX_TMP: TMPDIR of the system"
 
 # "~/" at the beginning of XX_TMP means home directory
-mkdir "${HOME}/mytmp"
-FOURTH="$(XX_TMP="~/mytmp" "${BIN}" one 2>&1)"
-if [[ "${FOURTH}" != "${HOME}/mytmp/xx-$(id -u)/"*.sh ]]; then
-  fail "XX_TMP=~/mytmp: expected file in >${HOME}/mytmp/xx-$(id -u)< got >${FOURTH}<"
-fi
+mkdir "${HOME}/mytmp" || fail "mkdir mytmp"
+
+COMMAND='XX_TMP="~/mytmp" "${BIN}" one | in_dir "${HOME}/mytmp/xx-${USER_ID}"'
+EXPECTED_STDOUT="${HOME}/mytmp/xx-${USER_ID}/*.sh"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "XX_TMP=~/mytmp"
+
 rm -r "${HOME}/mytmp"
 
-# XX_TMP wins over TMPDIR
-assert_eq "$(TMPDIR="${WORK}/systmp" "${BIN}" one)" "${FIRST}" "XX_TMP wins over TMPDIR"
+COMMAND='TMPDIR="${WORK}/systmp" "${BIN}" one'
+EXPECTED_STDOUT="${FIRST}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "XX_TMP wins over TMPDIR"
 
-# nothing lands in home anymore
-assert_eq "$(ls -A "${HOME}")" "" "home is untouched"
+COMMAND='ls -A "${HOME}"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "home is untouched"
 
 # ./xx.cjs, .git exists
-mkdir .git
-assert_eq "$("${BIN}" one)" "${WORK}/project/.git/xx_generated.sh" "./xx.cjs with .git"
+mkdir .git || fail "mkdir .git"
+
+COMMAND='"${BIN}" one'
+EXPECTED_STDOUT="${WORK}/project/.git/xx_generated.sh"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "./xx.cjs with .git"
 
 # .git/xx.cjs
 mv xx.cjs .git/xx.cjs
-assert_eq "$("${BIN}" one)" "${WORK}/project/.git/xx_generated.sh" ".git/xx.cjs"
+
+COMMAND='"${BIN}" one'
+EXPECTED_STDOUT="${WORK}/project/.git/xx_generated.sh"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test ".git/xx.cjs"
 
 # ~/xx.cjs is the last place, also when .git exists. Script goes to tmp
 mv .git/xx.cjs "${HOME}/xx.cjs"
-assert_eq "$("${BIN}" one)" "${FIRST}" "~/xx.cjs"
+
+COMMAND='"${BIN}" one'
+EXPECTED_STDOUT="${FIRST}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "~/xx.cjs"
 
 # worktree: .git is a file
 rm -rf .git "${HOME}/xx.cjs"
-mkdir -p "${WORK}/realgit"
+mkdir -p "${WORK}/realgit" || fail "mkdir realgit"
 echo "gitdir: ${WORK}/realgit" > .git
 echo "${CONFIG}" > xx.cjs
-assert_eq "$("${BIN}" one)" "${WORK}/realgit/xx_generated.sh" ".git as a file"
+
+COMMAND='"${BIN}" one'
+EXPECTED_STDOUT="${WORK}/realgit/xx_generated.sh"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test ".git as a file"
 
 # tmp directory prepared by somebody else (here: writable by others) is refused
 rm .git
 chmod 777 "${TMP_GEN_DIR}"
-OUT="$("${BIN}" one 2>&1)"
-assert_eq "${?}" "1" "exit code when tmp directory is writable by others"
-assert_contains "${OUT}" "writable by other users" "error when tmp directory is writable by others"
-chmod 700 "${TMP_GEN_DIR}"
 
-echo "  xx one   (checking location of xx_generated.sh)"
-exit 0
+COMMAND='"${BIN}" one'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: directory >${TMP_GEN_DIR}< is writable by other users, refusing to write a script there"
+EXPECTED_CODE="1"
+test "tmp directory writable by others is refused"
+
+chmod 700 "${TMP_GEN_DIR}"

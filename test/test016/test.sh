@@ -1,5 +1,8 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
+
+# XX_INIT_CONFIG=/path/to/init.json xx --init ts
 
 # json with absolute paths of templates from the repository:
 # xx.ts is the source, xx.js xx.mjs xx.cjs are generated from it by transpile.sh (test.sh runs it)
@@ -13,102 +16,246 @@ cat <<EEE > "${WORK}/init.json"
 EEE
 export XX_INIT_CONFIG="${WORK}/init.json"
 
+# what --init and --esm print after the file is created
+# created <created file> <template as it is written in the json> <the json as it is given in XX_INIT_CONFIG>
+created() {
+  cat <<EEE
+    file:
+        ${1}
+    generated from:
+        ${2}
+    listed in:
+        ${3}
+EEE
+}
+
 # 1. default kind is ts, no .git -> ./xx.ts
-OUT="$("${BIN}" --init 2>&1)"
-assert_eq "${?}" "0" "exit code of --init without .git"
-assert_contains "${OUT}" "${WORK}/project/xx.ts" "path in the output"
-cmp -s xx.ts "${ROOT}/templates/xx.ts" || fail "./xx.ts differs from the template"
-"${BIN}" --list > /dev/null || fail "template xx.ts doesn't load"
+COMMAND='"${BIN}" --init'
+EXPECTED_STDOUT="$(created "${WORK}/project/xx.ts" "${ROOT}/templates/xx.ts" "${WORK}/init.json")"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code of --init without .git, path in the output"
+
+COMMAND='cmp xx.ts "${ROOT}/templates/xx.ts"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "./xx.ts doesn't differ from the template"
+
+COMMAND='"${BIN}" --list > /dev/null'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "template xx.ts loads"
 
 # 2. existing file is never overwritten
 echo "mine" > xx.ts
-OUT="$("${BIN}" --init 2>&1)"
-assert_eq "${?}" "1" "exit code when target exists"
-assert_contains "${OUT}" "already exist" "error when target exists"
-assert_eq "$(cat xx.ts)" "mine" "existing file is untouched"
+
+COMMAND='"${BIN}" --init'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: file >${WORK}/project/xx.ts< already exist"
+EXPECTED_CODE="1"
+test "exit code and error when target exists"
+
+COMMAND='cat xx.ts'
+EXPECTED_STDOUT="mine"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "existing file is untouched"
+
 rm xx.ts
 
 # 3. every kind, with .git -> .git/xx.<kind>, through the wrapper, and it loads
-mkdir .git
+mkdir .git || fail "mkdir .git"
 for KIND in ts js mjs cjs; do
-  OUT="$(/bin/bash -c "source \"${XXSH}\" --init ${KIND}" 2>&1)"
-  assert_eq "${?}" "0" "exit code of --init ${KIND}"
-  cmp -s ".git/xx.${KIND}" "${ROOT}/templates/xx.${KIND}" || fail ".git/xx.${KIND} differs from the template"
-  assert_eq "$(ls -A .git)" "xx.${KIND}" "only .git/xx.${KIND} was created"
-  "${BIN}" --list > /dev/null || fail "template xx.${KIND} doesn't load"
+  # the template as it is written in the json
+  TEMPLATE="${ROOT}/templates/xx.${KIND}"
+  if [[ "${KIND}" == "js" ]]; then
+    TEMPLATE="file://${TEMPLATE}"
+  fi
+
+  COMMAND='/bin/bash -c "source \"${XXSH}\" --init ${KIND}"'
+  EXPECTED_STDOUT="$(created "${WORK}/project/.git/xx.${KIND}" "${TEMPLATE}" "${WORK}/init.json")"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "exit code of --init ${KIND}"
+
+  COMMAND='cmp ".git/xx.${KIND}" "${ROOT}/templates/xx.${KIND}"'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test ".git/xx.${KIND} doesn't differ from the template"
+
+  COMMAND='ls -A .git'
+  EXPECTED_STDOUT="xx.${KIND}"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "only .git/xx.${KIND} was created"
+
+  COMMAND='"${BIN}" --list > /dev/null'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "template xx.${KIND} loads"
+
   rm ".git/xx.${KIND}"
 done
-assert_eq "$(ls -A)" ".git" "nothing created in pwd when .git exists"
 
-OUT="$("${BIN}" --init yaml 2>&1)"
-assert_eq "${?}" "1" "exit code of --init with unknown kind"
-assert_contains "${OUT}" "unknown kind of the config >yaml<" "error for unknown kind"
+COMMAND='ls -A'
+EXPECTED_STDOUT=".git"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "nothing created in pwd when .git exists"
+
+COMMAND='"${BIN}" --init yaml'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: unknown kind of the config >yaml<, allowed: ts, js, mjs, cjs"
+EXPECTED_CODE="1"
+test "exit code and error for unknown kind"
 
 # 4. --esm [path]: always the ts template, to given file or directory
-OUT="$(/bin/bash -c "source \"${XXSH}\" --esm" 2>&1)"
-assert_eq "${?}" "0" "exit code of --esm"
-cmp -s .git/xx.ts "${ROOT}/templates/xx.ts" || fail "--esm: .git/xx.ts differs from the template"
+COMMAND='/bin/bash -c "source \"${XXSH}\" --esm"'
+EXPECTED_STDOUT="$(created "${WORK}/project/.git/xx.ts" "${ROOT}/templates/xx.ts" "${WORK}/init.json")"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code of --esm"
 
-mkdir sub
-"${BIN}" --esm sub > /dev/null 2>&1
-assert_eq "${?}" "0" "exit code of --esm <directory>"
-cmp -s sub/xx.ts "${ROOT}/templates/xx.ts" || fail "--esm sub: sub/xx.ts differs from the template"
+COMMAND='cmp .git/xx.ts "${ROOT}/templates/xx.ts"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--esm: .git/xx.ts doesn't differ from the template"
 
-"${BIN}" --esm "${WORK}/elsewhere.ts" > /dev/null 2>&1
-assert_eq "${?}" "0" "exit code of --esm <file>"
-cmp -s "${WORK}/elsewhere.ts" "${ROOT}/templates/xx.ts" || fail "--esm <file> differs from the template"
+mkdir sub || fail "mkdir sub"
+
+COMMAND='"${BIN}" --esm sub'
+EXPECTED_STDOUT="$(created "${WORK}/project/sub/xx.ts" "${ROOT}/templates/xx.ts" "${WORK}/init.json")"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code of --esm <directory>"
+
+COMMAND='cmp sub/xx.ts "${ROOT}/templates/xx.ts"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--esm sub: sub/xx.ts doesn't differ from the template"
+
+COMMAND='"${BIN}" --esm "${WORK}/elsewhere.ts"'
+EXPECTED_STDOUT="$(created "${WORK}/elsewhere.ts" "${ROOT}/templates/xx.ts" "${WORK}/init.json")"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code of --esm <file>"
+
+COMMAND='cmp "${WORK}/elsewhere.ts" "${ROOT}/templates/xx.ts"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--esm <file> doesn't differ from the template"
+
 rm .git/xx.ts
 
 # 5. relative paths in the json are relative to the json, XX_INIT_CONFIG relative to pwd
-mkdir "${WORK}/project/own"
+mkdir "${WORK}/project/own" || fail "mkdir own"
 echo "export default () => ({ own: { command: 'echo own' } });" > own/my.mjs
 echo '{"mjs": "my.mjs"}' > own/init.json
-XX_INIT_CONFIG="own/init.json" "${BIN}" --init mjs > /dev/null 2>&1
-assert_eq "${?}" "0" "exit code with relative paths"
-cmp -s .git/xx.mjs own/my.mjs || fail "relative paths: .git/xx.mjs differs"
+
+COMMAND='XX_INIT_CONFIG="own/init.json" "${BIN}" --init mjs'
+EXPECTED_STDOUT="$(created "${WORK}/project/.git/xx.mjs" "my.mjs" "own/init.json")"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code with relative paths"
+
+COMMAND='cmp .git/xx.mjs own/my.mjs'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "relative paths: .git/xx.mjs doesn't differ"
+
 rm .git/xx.mjs
 
 # "~/" at the beginning: in XX_INIT_CONFIG and in paths inside of the json
 cp own/my.mjs "${HOME}/home.mjs"
 echo '{"mjs": "~/home.mjs"}' > "${HOME}/init.json"
-XX_INIT_CONFIG="~/init.json" "${BIN}" --init mjs > /dev/null 2>&1
-assert_eq "${?}" "0" "exit code with paths starting with ~/"
-cmp -s .git/xx.mjs own/my.mjs || fail "paths starting with ~/: .git/xx.mjs differs"
+
+COMMAND='XX_INIT_CONFIG="~/init.json" "${BIN}" --init mjs'
+EXPECTED_STDOUT="$(created "${WORK}/project/.git/xx.mjs" "~/home.mjs" "${HOME}/init.json")"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code with paths starting with ~/"
+
+COMMAND='cmp .git/xx.mjs own/my.mjs'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "paths starting with ~/: .git/xx.mjs doesn't differ"
+
 rm .git/xx.mjs "${HOME}/home.mjs" "${HOME}/init.json"
 
 # 6. errors: kind missing in json, broken json, missing json, missing template
-OUT="$(XX_INIT_CONFIG="own/init.json" "${BIN}" --init ts 2>&1)"
-assert_eq "${?}" "1" "exit code when kind is missing in json"
-assert_contains "${OUT}" "key >ts< is missing" "error when kind is missing in json"
+COMMAND='XX_INIT_CONFIG="own/init.json" "${BIN}" --init ts'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: XX_INIT_CONFIG=>own/init.json<: key >ts< is missing or it is not a string, expected json:
+  {\"ts\": \"url or path\", \"js\": \"url or path\", \"mjs\": \"url or path\", \"cjs\": \"url or path\"}"
+EXPECTED_CODE="1"
+test "exit code and error when kind is missing in json"
 
 echo "not json" > "${WORK}/broken.json"
-OUT="$(XX_INIT_CONFIG="${WORK}/broken.json" "${BIN}" --init 2>&1)"
-assert_eq "${?}" "1" "exit code for broken json"
-assert_contains "${OUT}" "it is not valid json" "error for broken json"
 
-OUT="$(XX_INIT_CONFIG="${WORK}/missing.json" "${BIN}" --init 2>&1)"
-assert_eq "${?}" "1" "exit code for missing json"
-assert_contains "${OUT}" "XX_INIT_CONFIG=>${WORK}/missing.json<: can't read file" "error for missing json"
+COMMAND='XX_INIT_CONFIG="${WORK}/broken.json" "${BIN}" --init 2> /dev/null'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "exit code for broken json"
+
+# the rest of the error is the message of the json parser
+COMMAND='XX_INIT_CONFIG="${WORK}/broken.json" "${BIN}" --init 2>&1 | contains "xx error: XX_INIT_CONFIG=>${WORK}/broken.json<: it is not valid json: "'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "error for broken json"
+
+COMMAND='XX_INIT_CONFIG="${WORK}/missing.json" "${BIN}" --init'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: XX_INIT_CONFIG=>${WORK}/missing.json<: can't read file >${WORK}/missing.json<: No such file or directory (os error 2)"
+EXPECTED_CODE="1"
+test "exit code and error for missing json"
 
 echo "{\"ts\": \"${WORK}/missing.ts\"}" > "${WORK}/dangling.json"
-OUT="$(XX_INIT_CONFIG="${WORK}/dangling.json" "${BIN}" --init 2>&1)"
-assert_eq "${?}" "1" "exit code for missing template"
-assert_contains "${OUT}" "can't read file >${WORK}/missing.ts<" "error for missing template"
 
-assert_eq "$(ls -A .git)" "" "nothing left in .git after failures"
+COMMAND='XX_INIT_CONFIG="${WORK}/dangling.json" "${BIN}" --init'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: template >ts< from XX_INIT_CONFIG=>${WORK}/dangling.json<: can't read file >${WORK}/missing.ts<: No such file or directory (os error 2)"
+EXPECTED_CODE="1"
+test "exit code and error for missing template"
+
+COMMAND='ls -A .git'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "nothing left in .git after failures"
 
 # only xx.ts is maintained by hand, the rest must never be committed
 for KIND in js mjs cjs; do
-  if git -C "${ROOT}" ls-files --error-unmatch "templates/xx.${KIND}" > /dev/null 2>&1; then
-    fail "templates/xx.${KIND} is committed, it has to be only generated by transpile.sh"
-  fi
+  COMMAND='git -C "${ROOT}" ls-files "templates/xx.${KIND}"'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "templates/xx.${KIND} is not committed, it has to be only generated by transpile.sh"
 done
 
 # 7. init.json published in the repository points to the four templates published on GitHub Pages
 for KIND in ts js mjs cjs; do
-  assert_contains "$(cat "${ROOT}/init.json")" "\"${KIND}\": \"https://stopsopa.github.io/xx/templates/xx.${KIND}\"" "init.json in the repository"
-  [[ -f "${ROOT}/templates/xx.${KIND}" ]] || fail "templates/xx.${KIND} doesn't exist (generated by transpile.sh)"
-done
+  PUBLISHED="\"${KIND}\": \"https://stopsopa.github.io/xx/templates/xx.${KIND}\""
 
-echo "  XX_INIT_CONFIG=/path/to/init.json xx --init ts"
-exit 0
+  COMMAND='cat "${ROOT}/init.json" | contains "${PUBLISHED}"'
+  EXPECTED_STDOUT="contains"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "init.json in the repository: ${KIND}"
+
+  COMMAND='ls "${ROOT}/templates/xx.${KIND}"'
+  EXPECTED_STDOUT="${ROOT}/templates/xx.${KIND}"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "templates/xx.${KIND} exists (generated by transpile.sh)"
+done

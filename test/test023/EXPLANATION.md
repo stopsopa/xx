@@ -7,4 +7,4 @@ md5 embedded in a copy of the wrapper is changed (`__XX_BIN_MD5="000...0"`), the
 
 The same `xx --init` through the untouched wrapper creates `xx.ts`, which proves it was only the contract that stopped the first one.
 
-The test prints the whole error message, so the output of `test.sh` shows how the situation looks for the user.
+The whole error message is printed only when one of the checks fails (in the report of the failed test).

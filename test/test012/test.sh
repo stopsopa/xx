@@ -1,7 +1,10 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
-mkdir .git
+# XX_TEST_KEYS=esc xx
+
+mkdir .git || fail "mkdir .git"
 GEN="${WORK}/project/.git/xx_generated.sh"
 
 cat <<'EEE' > xx.cjs
@@ -13,19 +16,25 @@ EEE
 for KEYS in "esc" "ctrlc" "down" ""; do
   echo "echo stale" > "${GEN}"
 
-  OUT="$(XX_TEST_KEYS="${KEYS}" "${BIN}" 2>/dev/null)"
-  assert_eq "${?}" "130" "exit code for keys >${KEYS}<"
-  assert_eq "${OUT}" "" "nothing on stdout for keys >${KEYS}<"
+  # the menu is drawn on stderr
+  COMMAND='XX_TEST_KEYS="${KEYS}" "${BIN}" 2> /dev/null'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="130"
+  test "exit code and nothing on stdout for keys >${KEYS}<"
 
-  if [[ -f "${GEN}" ]]; then
-    fail "generated script exists after cancel, keys >${KEYS}<"
-  fi
+  # the stale script is removed: .git is empty again
+  COMMAND='ls -A .git'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "generated script doesn't exist after cancel, keys >${KEYS}<"
 done
 
 for SHELL_BIN in /bin/bash zsh; do
-  OUT="$(XX_TEST_KEYS="esc" "${SHELL_BIN}" -c "source \"${XXSH}\"; echo \"code=\${?}\"" 2>/dev/null)"
-  assert_eq "${OUT}" "code=130" "${SHELL_BIN}: wrapper after cancel"
+  COMMAND='XX_TEST_KEYS="esc" "${SHELL_BIN}" -c "source \"${XXSH}\"; echo \"code=\${?}\"" 2> /dev/null'
+  EXPECTED_STDOUT="code=130"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: wrapper after cancel"
 done
-
-echo "  XX_TEST_KEYS=esc xx"
-exit 0

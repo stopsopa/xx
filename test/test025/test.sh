@@ -1,4 +1,5 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
 # xx --update: both files (xx.sh and the binary) replaced in one go, from a release.
@@ -11,7 +12,12 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) ASSET="xx-linux-x64" ;;
   Linux-aarch64 | Linux-arm64) ASSET="xx-linux-arm64" ;;
   *)
-    echo "  skipped: no released binaries for $(uname -s)-$(uname -m)"
+    # the library needs at least one test to report a success
+    COMMAND='echo "skipped: no released binaries for $(uname -s)-$(uname -m)"'
+    EXPECTED_STDOUT="skipped: no released binaries for $(uname -s)-$(uname -m)"
+    EXPECTED_STDERR=""
+    EXPECTED_CODE="0"
+    test "skipped: no released binaries for this system"
     exit 0
     ;;
 esac
@@ -31,7 +37,6 @@ build_version() {
     fail "cargo build of version >${1}< failed"
   fi
   cp "${BUILT}" "${2}"
-  assert_eq "$("${2}" --version)" "xx ${1}" "version of the binary built for the test"
 }
 
 sha256() {
@@ -52,7 +57,20 @@ release() {
 }
 
 build_version v9.9.8 "${WORK}/bin-v9.9.8"
+
+COMMAND='"${WORK}/bin-v9.9.8" --version'
+EXPECTED_STDOUT="xx v9.9.8"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "version of the binary built for the test: v9.9.8"
+
 build_version v9.9.9 "${WORK}/bin-v9.9.9"
+
+COMMAND='"${WORK}/bin-v9.9.9" --version'
+EXPECTED_STDOUT="xx v9.9.9"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "version of the binary built for the test: v9.9.9"
 
 REL="${WORK}/releases"
 release "${REL}" v9.9.8 "${WORK}/bin-v9.9.8"
@@ -60,7 +78,7 @@ release "${REL}" v9.9.9 "${WORK}/bin-v9.9.9"
 echo "v9.9.9" > "${REL}/latest"
 
 # installed: v9.9.8, the way README.md says
-mkdir "${HOME}/.xx"
+mkdir "${HOME}/.xx" || fail "mkdir ~/.xx"
 cp "${REL}/download/v9.9.8/${ASSET}" "${HOME}/.xx/xx-bin"
 cp "${REL}/download/v9.9.8/xx.sh" "${HOME}/.xx/xx.sh"
 chmod 755 "${HOME}/.xx/xx-bin"
@@ -72,96 +90,234 @@ export XX_RELEASES="${REL}"
 echo 'module.exports = () => ({ one: { command: `echo executed-one`, confirm: false } });' > xx.cjs
 
 # xx <shell> <args...>
+# "code=..." is the exit code of the sourced xx.sh, stderr is not redirected
 xx() {
   local SHELL_BIN="${1}"
   shift
-  "${SHELL_BIN}" -c "source ~/.xx/xx.sh ${*}; echo \"code=\${?}\"" 2>&1
+  "${SHELL_BIN}" -c "source ~/.xx/xx.sh ${*}; echo \"code=\${?}\""
 }
+
+# what xx prints on stdout before it asks / downloads
+FILES_TO_REPLACE="files to replace:
+  ${HOME}/.xx/xx.sh
+  ${HOME}/.xx/xx-bin"
 
 # installed <tag> <label>
 installed() {
-  cmp -s "${HOME}/.xx/xx-bin" "${REL}/download/${1}/${ASSET}" || fail "${2}: binary is not the one from ${1}"
-  cmp -s "${HOME}/.xx/xx.sh" "${REL}/download/${1}/xx.sh" || fail "${2}: xx.sh is not the one from ${1}"
-  assert_eq "$(ls -A "${HOME}/.xx" | sort | tr '\n' ' ')" "xx-bin xx.sh " "${2}: no other files left in the directory"
-  assert_eq "$(xx /bin/bash --version)" "$(printf "xx.sh ${1}\nxx ${1}\ncode=0")" "${2}: xx --version in bash"
-  assert_eq "$(xx zsh --version)" "$(printf "xx.sh ${1}\nxx ${1}\ncode=0")" "${2}: xx --version in zsh"
-  assert_eq "$(xx zsh one)" "$(printf 'executed-one\ncode=0')" "${2}: commands work"
+  INSTALLED_TAG="${1}"
+
+  COMMAND='cmp "${HOME}/.xx/xx-bin" "${REL}/download/${INSTALLED_TAG}/${ASSET}"'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${2}: binary is the one from ${1}"
+
+  COMMAND='cmp "${HOME}/.xx/xx.sh" "${REL}/download/${INSTALLED_TAG}/xx.sh"'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${2}: xx.sh is the one from ${1}"
+
+  COMMAND='ls -A "${HOME}/.xx" | sort | tr "\n" " "'
+  EXPECTED_STDOUT="xx-bin xx.sh "
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${2}: no other files left in the directory"
+
+  COMMAND='xx /bin/bash --version'
+  EXPECTED_STDOUT="xx.sh ${1}
+xx ${1}
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${2}: xx --version in bash"
+
+  COMMAND='xx zsh --version'
+  EXPECTED_STDOUT="xx.sh ${1}
+xx ${1}
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${2}: xx --version in zsh"
+
+  COMMAND='xx zsh one'
+  EXPECTED_STDOUT="executed-one
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${2}: commands work"
 }
 
 installed v9.9.8 "before"
 
 # --check: only information
-OUT="$(xx /bin/bash --update --check)"
-assert_eq "${OUT}" "installed: v9.9.8
+COMMAND='xx /bin/bash --update --check'
+EXPECTED_STDOUT="installed: v9.9.8
 latest: v9.9.9
 to install it: xx --update
-code=0" "--update --check"
+code=0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--update --check"
+
 installed v9.9.8 "after --check"
 
-# answer "no"
-OUT="$(XX_TEST_KEYS="n" xx /bin/bash --update)"
-assert_contains "${OUT}" "nothing changed" "answer no"
-assert_contains "${OUT}" "code=0" "answer no: exit code"
+# answer "no" (the question is drawn on stderr)
+COMMAND='XX_TEST_KEYS="n" xx /bin/bash --update 2> /dev/null'
+EXPECTED_STDOUT="installed: v9.9.8
+latest: v9.9.9
+${FILES_TO_REPLACE}
+nothing changed
+code=0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "answer no"
+
 installed v9.9.8 "after answer no"
 
 # release with broken download: checksum doesn't match
+# (the error has checksums in it: only the fragment is compared)
 BAD="${WORK}/releases-bad-checksum"
 cp -R "${REL}" "${BAD}"
 echo "x" >> "${BAD}/download/v9.9.9/${ASSET}"
-OUT="$(XX_RELEASES="${BAD}" XX_CONFIRM=false xx /bin/bash --update)"
-assert_contains "${OUT}" "checksum of downloaded >${ASSET}< doesn't match" "broken download"
-assert_contains "${OUT}" "code=1" "broken download: exit code"
+
+COMMAND='XX_RELEASES="${BAD}" XX_CONFIRM=false xx /bin/bash --update 2>&1 > /dev/null | contains "xx error: checksum of downloaded >${ASSET}< doesn'"'"'t match"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "broken download"
+
+COMMAND='XX_RELEASES="${BAD}" XX_CONFIRM=false xx /bin/bash --update 2> /dev/null'
+EXPECTED_STDOUT="installed: v9.9.8
+latest: v9.9.9
+${FILES_TO_REPLACE}
+code=1"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "broken download: exit code"
+
 installed v9.9.8 "after broken download"
 
 # release where checksums are fine, but xx.sh was built for other binary: caught by the test of the pair
+# (the error has names of temporary files and md5 in it: only the fragment is compared)
 BAD="${WORK}/releases-bad-pair"
 cp -R "${REL}" "${BAD}"
 cp "${REL}/download/v9.9.8/xx.sh" "${BAD}/download/v9.9.9/xx.sh"
 (cd "${BAD}/download/v9.9.9" && sha256 "${ASSET}" xx.sh > SHA256SUMS.txt)
-OUT="$(XX_RELEASES="${BAD}" XX_CONFIRM=false xx /bin/bash --update)"
-assert_contains "${OUT}" "downloaded files don't work together, nothing was changed" "files of the release don't match each other"
-assert_contains "${OUT}" "code=1" "files of the release don't match each other: exit code"
+
+COMMAND='XX_RELEASES="${BAD}" XX_CONFIRM=false xx /bin/bash --update 2>&1 > /dev/null | contains "xx error: downloaded files don'"'"'t work together, nothing was changed"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "files of the release don't match each other"
+
+COMMAND='XX_RELEASES="${BAD}" XX_CONFIRM=false xx /bin/bash --update 2> /dev/null'
+EXPECTED_STDOUT="installed: v9.9.8
+latest: v9.9.9
+${FILES_TO_REPLACE}
+code=1"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "files of the release don't match each other: exit code"
+
 installed v9.9.8 "after release with not matching files"
 
 # release which doesn't exist
-OUT="$(XX_CONFIRM=false xx /bin/bash --update v1.2.3)"
-assert_contains "${OUT}" "is >v1.2.3< a published release with all files?" "not existing release"
-assert_contains "${OUT}" "code=1" "not existing release: exit code"
+# (the message of the system is cut off: "... No such file or directory (os error 2)")
+COMMAND='XX_CONFIRM=false xx /bin/bash --update v1.2.3 2>&1 > /dev/null | contains "  is >v1.2.3< a published release with all files? see ${REL}"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "not existing release"
+
+COMMAND='XX_CONFIRM=false xx /bin/bash --update v1.2.3 2> /dev/null'
+EXPECTED_STDOUT="installed: v9.9.8
+requested: v1.2.3
+${FILES_TO_REPLACE}
+code=1"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "not existing release: exit code"
+
 installed v9.9.8 "after not existing release"
 
 # the update, from bash, confirmed with Enter
-OUT="$(XX_TEST_KEYS="enter" xx /bin/bash --update)"
-assert_contains "${OUT}" "xx updated: v9.9.8 -> v9.9.9" "update"
-assert_contains "${OUT}" "test ok: installed xx.sh works with installed binary" "update: pair tested after replacing"
-assert_contains "${OUT}" "code=0" "update: exit code"
-installed v9.9.9 "after update"
-# GNU stat first: on Linux "stat -f" means "filesystem" and prints something else
-assert_eq "$(stat -c '%a' "${HOME}/.xx/xx.sh" 2> /dev/null || stat -f '%Lp' "${HOME}/.xx/xx.sh")" "600" "xx.sh keeps its permissions"
+# It can be executed only once: stdout is compared here, stderr goes to the file for the next test
+COMMAND='XX_TEST_KEYS="enter" xx /bin/bash --update 2> "${WORK}/update.stderr"'
+EXPECTED_STDOUT="installed: v9.9.8
+latest: v9.9.9
+${FILES_TO_REPLACE}
+xx updated: v9.9.8 -> v9.9.9
+code=0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "update"
 
-echo "  xx --update   (v9.9.8 installed, v9.9.9 is the latest), what the user sees:"
-echo "${OUT}" | sed "s|${WORK}|<tmp>|g; s|^|    |"
+# stderr of the update, without the line of the question (it is redrawn, with escape codes)
+COMMAND='grep -v "Update xx?" "${WORK}/update.stderr"'
+EXPECTED_STDOUT="  downloading ${REL}/download/v9.9.9/SHA256SUMS.txt
+  downloading ${REL}/download/v9.9.9/${ASSET}
+  checksum ok: ${ASSET}
+  downloading ${REL}/download/v9.9.9/xx.sh
+  checksum ok: xx.sh
+  test ok: downloaded xx.sh works with downloaded binary
+  test ok: installed xx.sh works with installed binary"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "update: pair tested after replacing"
+
+installed v9.9.9 "after update"
+
+# GNU stat first: on Linux "stat -f" means "filesystem" and prints something else
+COMMAND='stat -c "%a" "${HOME}/.xx/xx.sh" 2> /dev/null || stat -f "%Lp" "${HOME}/.xx/xx.sh"'
+EXPECTED_STDOUT="600"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "xx.sh keeps its permissions"
 
 # nothing to do
-OUT="$(xx zsh --update)"
-assert_eq "${OUT}" "installed: v9.9.9
+COMMAND='xx zsh --update'
+EXPECTED_STDOUT="installed: v9.9.9
 latest: v9.9.9
 xx is up to date
-code=0" "up to date"
+code=0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "up to date"
 
 # given release, also older one, this time from zsh (the wrapper finds its own path differently)
-OUT="$(XX_CONFIRM=false xx zsh --update v9.9.8)"
-assert_contains "${OUT}" "xx updated: v9.9.9 -> v9.9.8" "downgrade"
-assert_contains "${OUT}" "code=0" "downgrade: exit code"
+COMMAND='XX_CONFIRM=false xx zsh --update v9.9.8'
+EXPECTED_STDOUT="installed: v9.9.9
+requested: v9.9.8
+${FILES_TO_REPLACE}
+xx updated: v9.9.9 -> v9.9.8
+code=0"
+EXPECTED_STDERR="  downloading ${REL}/download/v9.9.8/SHA256SUMS.txt
+  downloading ${REL}/download/v9.9.8/${ASSET}
+  checksum ok: ${ASSET}
+  downloading ${REL}/download/v9.9.8/xx.sh
+  checksum ok: xx.sh
+  test ok: downloaded xx.sh works with downloaded binary
+  test ok: installed xx.sh works with installed binary"
+EXPECTED_CODE="0"
+test "downgrade"
+
 installed v9.9.8 "after downgrade"
 
 # the binary alone doesn't know where xx.sh is
-OUT="$(XX_CONFIRM=false "${HOME}/.xx/xx-bin" --update 2>&1)"
-assert_contains "${OUT}" "--update has to be called through xx.sh" "binary executed directly"
+COMMAND='XX_CONFIRM=false "${HOME}/.xx/xx-bin" --update'
+EXPECTED_STDOUT="installed: v9.9.8
+latest: v9.9.9"
+EXPECTED_STDERR="xx error: path of xx.sh is not known: --update has to be called through xx.sh (xx --update), not by executing the binary directly"
+EXPECTED_CODE="1"
+test "binary executed directly"
+
 installed v9.9.8 "after executing the binary directly"
 
 # local build is not a release
-OUT="$(XX_BIN="${BIN}" /bin/bash -c "source \"${XXSH}\" --update; echo \"code=\${?}\"" 2>&1)"
-assert_contains "${OUT}" "this binary is a local build (version >dev<)" "local build"
-assert_contains "${OUT}" "code=1" "local build: exit code"
-
-exit 0
+COMMAND='XX_BIN="${BIN}" /bin/bash -c "source \"${XXSH}\" --update; echo \"code=\${?}\""'
+EXPECTED_STDOUT="code=1"
+EXPECTED_STDERR="xx error: this binary is a local build (version >dev<), not a release, there is nothing to update.
+  Releases: https://github.com/stopsopa/xx/releases"
+EXPECTED_CODE="0"
+test "local build"

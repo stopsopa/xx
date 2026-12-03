@@ -1,7 +1,10 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
-mkdir .git
+# xx --gen one
+
+mkdir .git || fail "mkdir .git"
 GEN="${WORK}/project/.git/xx_generated.sh"
 
 cat <<'EEE' > xx.cjs
@@ -11,22 +14,40 @@ module.exports = () => ({
 });
 EEE
 
-OUT="$("${BIN}" --gen one 2>&1)"
-assert_eq "${?}" "0" "exit code of --gen one"
-assert_contains "${OUT}" "script generated >${GEN}<" "info"
-assert_contains "${OUT}" "echo executed > executed.txt" "content is printed"
-assert_eq "$(cat "${GEN}")" "echo executed > executed.txt" "script is written"
+COMMAND='"${BIN}" --gen one'
+EXPECTED_STDOUT="xx: script generated >${GEN}<, content:
+echo executed > executed.txt"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code of --gen one, info, content is printed"
 
-OUT="$(/bin/bash -c "source \"${XXSH}\" --gen 2; echo \"code=\${?}\"" 2>&1)"
-assert_contains "${OUT}" "echo two > executed.txt" "--gen 2 through wrapper"
-assert_contains "${OUT}" "code=0" "wrapper return code"
+COMMAND='cat "${GEN}"'
+EXPECTED_STDOUT="echo executed > executed.txt"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "script is written"
 
-OUT="$(XX_TEST_KEYS="down,enter" "${BIN}" --gen 2>/dev/null)"
-assert_contains "${OUT}" "echo two > executed.txt" "--gen with the menu"
+COMMAND='/bin/bash -c "source \"${XXSH}\" --gen 2; echo \"code=\${?}\""'
+EXPECTED_STDOUT="xx: script generated >${GEN}<, content:
+echo two > executed.txt
 
-if [[ -f executed.txt ]]; then
-  fail "--gen executed the script"
-fi
+code=0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--gen 2 through wrapper, wrapper return code"
 
-echo "  xx --gen one"
-exit 0
+# the menu is drawn on stderr
+COMMAND='XX_TEST_KEYS="down,enter" "${BIN}" --gen 2>/dev/null'
+EXPECTED_STDOUT="xx: script generated >${GEN}<, content:
+echo two > executed.txt"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--gen with the menu"
+
+# no executed.txt
+COMMAND='ls -A'
+EXPECTED_STDOUT=".git
+xx.cjs"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--gen didn't execute the script"

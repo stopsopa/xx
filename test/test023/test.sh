@@ -1,5 +1,9 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
+
+# source xx-broken.sh --init   (md5 in xx.sh changed): what the user sees when the contract
+# between xx.sh and the binary is broken
 
 # --init would work: templates are local
 echo "{\"ts\": \"${ROOT}/templates/xx.ts\"}" > "${WORK}/init.json"
@@ -14,26 +18,73 @@ if cmp -s "${XXSH}" "${WORK}/xx-broken.sh"; then
   fail "copy of the wrapper is identical with the original"
 fi
 
-for SHELL_BIN in /bin/bash zsh; do
-  OUT="$("${SHELL_BIN}" -c "source \"${WORK}/xx-broken.sh\" --init; echo \"code=\${?}\"" 2>&1)"
+# --init through the wrapper with changed md5, in the shell SHELL_BIN
+broken_init() {
+  "${SHELL_BIN}" -c "source \"${WORK}/xx-broken.sh\" --init; echo \"code=\${?}\""
+}
 
-  assert_contains "${OUT}" "xx.sh error: XX_BIN=>${BIN}< - it is not the xx binary this xx.sh was built with" "${SHELL_BIN}: error"
-  assert_contains "${OUT}" "md5 xx.sh expects    : ${BROKEN_MD5}" "${SHELL_BIN}: md5 from the wrapper"
-  assert_contains "${OUT}" "version of xx.sh     : dev" "${SHELL_BIN}: version of the wrapper"
-  assert_contains "${OUT}" ": xx dev" "${SHELL_BIN}: version of the binary"
-  assert_contains "${OUT}" "come from different versions" "${SHELL_BIN}: suggestion"
-  assert_contains "${OUT}" "code=1" "${SHELL_BIN}: return code"
+for SHELL_BIN in /bin/bash zsh; do
+  # the error has md5 of the binary in it, that's why fragments
+  COMMAND='broken_init 2>&1 | contains "xx.sh error: XX_BIN=>${BIN}< - it is not the xx binary this xx.sh was built with"'
+  EXPECTED_STDOUT="contains"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: error"
+
+  COMMAND='broken_init 2>&1 | contains "md5 xx.sh expects    : ${BROKEN_MD5}"'
+  EXPECTED_STDOUT="contains"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: md5 from the wrapper"
+
+  COMMAND='broken_init 2>&1 | contains "version of xx.sh     : dev"'
+  EXPECTED_STDOUT="contains"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: version of the wrapper"
+
+  COMMAND='broken_init 2>&1 | contains ": xx dev"'
+  EXPECTED_STDOUT="contains"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: version of the binary"
+
+  COMMAND='broken_init 2>&1 | contains "come from different versions"'
+  EXPECTED_STDOUT="contains"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: suggestion"
+
+  # the whole error is on stderr, stdout has only the code
+  COMMAND='broken_init 2> /dev/null'
+  EXPECTED_STDOUT="code=1"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: return code"
 
   # the binary was never asked to do --init
-  assert_eq "$(ls -A)" "" "${SHELL_BIN}: nothing was created in the directory"
+  COMMAND='ls -A'
+  EXPECTED_STDOUT=""
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: nothing was created in the directory"
 done
 
 # the same directory, the same command, the wrapper which was not tampered with: works
-OUT="$(/bin/bash -c "source \"${XXSH}\" --init; echo \"code=\${?}\"" 2>&1)"
-assert_contains "${OUT}" "code=0" "untouched wrapper: return code"
-cmp -s xx.ts "${ROOT}/templates/xx.ts" || fail "untouched wrapper: xx.ts was not created"
+COMMAND='/bin/bash -c "source \"${XXSH}\" --init; echo \"code=\${?}\""'
+EXPECTED_STDOUT="    file:
+        ${WORK}/project/xx.ts
+    generated from:
+        ${ROOT}/templates/xx.ts
+    listed in:
+        ${WORK}/init.json
+code=0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "untouched wrapper: return code"
 
-# this is how the broken contract looks like for the user
-echo "  source xx-broken.sh --init   (md5 in xx.sh changed), what the user sees:"
-"${SHELL_BIN}" -c "source \"${WORK}/xx-broken.sh\" --init" 2>&1 | sed "s|${WORK}|<tmp>|g; s|${ROOT}|<repo>|g; s|^|    |"
-exit 0
+COMMAND='cmp xx.ts "${ROOT}/templates/xx.ts"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "untouched wrapper: xx.ts was created"

@@ -1,7 +1,10 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
-mkdir .git
+# xx --list   (priority of 12 locations, "type" in package.json)
+
+mkdir .git || fail "mkdir .git"
 
 # 1. priority: all twelve exist, the winner is removed one by one
 ORDER=""
@@ -20,7 +23,13 @@ while read -r FILE; do
   if [[ -z "${FILE}" ]]; then
     continue
   fi
-  assert_eq "$("${BIN}" --list 2>&1)" "  1 - from ${FILE}" "config which wins"
+
+  COMMAND='"${BIN}" --list'
+  EXPECTED_STDOUT="  1 - from ${FILE}"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "config which wins: ${FILE}"
+
   rm "${FILE}"
 done <<< "${ORDER}"
 
@@ -32,9 +41,20 @@ check_config xx.cjs cjs 'type module: ./xx.cjs is still commonjs'
 check_config .git/xx.js esm 'type module: .git/xx.js obeys package.json of the project'
 
 write_config xx.js cjs "wrong"
-OUT="$("${BIN}" --list 2>&1)"
-assert_eq "${?}" "1" "type module: commonjs in xx.js fails"
-assert_contains "${OUT}" "loading config >${WORK}/project/xx.js< failed" "type module: commonjs in xx.js error"
+
+# the error has the version and the path of node in it: exit code and stdout here, the message below
+COMMAND='"${BIN}" --list 2> /dev/null'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "type module: commonjs in xx.js fails"
+
+COMMAND='"${BIN}" --list 2>&1 | contains "loading config >${WORK}/project/xx.js< failed"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "type module: commonjs in xx.js error"
+
 rm xx.js
 
 echo '{"type": "commonjs"}' > package.json
@@ -45,6 +65,3 @@ echo '{"name": "no-type"}' > package.json
 check_config xx.js esm 'no type: ./xx.js as es module'
 check_config xx.js cjs 'no type: ./xx.js as commonjs'
 check_config xx.ts ts 'no type: ./xx.ts'
-
-echo "  xx --list   (priority of 12 locations, \"type\" in package.json)"
-exit 0

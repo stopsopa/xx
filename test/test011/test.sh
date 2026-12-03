@@ -1,5 +1,8 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
+
+# XX_TEST_KEYS=down XX_TEST_SIZE=60x20 xx
 
 cat <<'EEE' > xx.cjs
 module.exports = () => ({
@@ -19,27 +22,78 @@ FRAME="$(NODE_OPTIONS="" "${XX_NODE_BINARY}" -e '
   process.stdout.write(all[all.length - 2].replace(/\r/g, ""));
 ' "${WORK}/frames")"
 
-assert_contains "${FRAME}" "Select command to run" "header"
-assert_contains "${FRAME}" "❯ ${REVERSE}▏   2 - xx${RESET}" "selected row is reversed"
-assert_contains "${FRAME}" "  █   1 - ~/help" "not selected row"
-assert_not_contains "${FRAME}" "${REVERSE}█" "not selected row is not reversed"
-assert_contains "${FRAME}" "second description" "description of selected row"
-assert_not_contains "${FRAME}" "help from ~/xx.cjs" "description of other row is not shown"
-assert_contains "${FRAME}" "navigate" "help line"
-assert_eq "$(echo "${FRAME}" | grep -cF "${REVERSE}")" "1" "number of reversed rows"
+COMMAND='echo "${FRAME}" | contains "Select command to run"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "header"
+
+COMMAND='echo "${FRAME}" | contains "❯ ${REVERSE}▏   2 - xx${RESET}"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "selected row is reversed"
+
+COMMAND='echo "${FRAME}" | contains "  █   1 - ~/help"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "not selected row"
+
+COMMAND='echo "${FRAME}" | lacks "${REVERSE}█"'
+EXPECTED_STDOUT="lacks"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "not selected row is not reversed"
+
+COMMAND='echo "${FRAME}" | contains "second description"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "description of selected row"
+
+COMMAND='echo "${FRAME}" | lacks "help from ~/xx.cjs"'
+EXPECTED_STDOUT="lacks"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "description of other row is not shown"
+
+COMMAND='echo "${FRAME}" | contains "navigate"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "help line"
+
+COMMAND='echo "${FRAME}" | grep -cF "${REVERSE}"'
+EXPECTED_STDOUT="1"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "number of reversed rows"
 
 # width counted in characters, colors removed
 LONGEST="$(NODE_OPTIONS="" "${XX_NODE_BINARY}" -e '
   const lines = process.argv[1].replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split("\n");
   console.log(Math.max(...lines.map((l) => [...l].length)));
 ' "${FRAME}")"
-if [[ "${LONGEST}" -gt 59 ]]; then
-  fail "row longer than terminal width: >${LONGEST}<"
-fi
+
+# prints nothing when the longest row fits in the terminal (60 columns)
+COMMAND='[[ "${LONGEST}" -gt 0 && "${LONGEST}" -le 59 ]] || echo "row longer than terminal width: >${LONGEST}<"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "no row longer than terminal width"
+
+COMMAND='XX_TEST_KEYS="down,enter" "${BIN}" 2>&1 > /dev/null | contains "✔"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "check mark after selection"
 
 ERR="$(XX_TEST_KEYS="down,enter" "${BIN}" 2>&1 > /dev/null)"
-assert_contains "${ERR}" "✔" "check mark after selection"
-assert_contains "${ERR##*✔}" "2 - xx" "selected row after the check mark"
 
-echo "  XX_TEST_KEYS=down XX_TEST_SIZE=60x20 xx"
-exit 0
+# only what is after the last check mark
+COMMAND='echo "${ERR##*✔}" | contains "2 - xx"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "selected row after the check mark"

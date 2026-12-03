@@ -1,3 +1,4 @@
 # .gitignore is respected by prettier on its own (target/, bin/, node_modules/, templates/xx.js ...)
 package-lock.json
 Cargo.lock
+__linked.json

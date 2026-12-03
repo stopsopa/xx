@@ -1,7 +1,10 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
-mkdir .git
+# XX_T14='injected value' xx env
+
+mkdir .git || fail "mkdir .git"
 GEN="${WORK}/project/.git/xx_generated.sh"
 
 cat <<'EEE' > xx.cjs
@@ -17,21 +20,32 @@ module.exports = async (setup, ctx) => {
 };
 EEE
 
-OUT="$(XX_T14="injected value" "${BIN}" env 2>"${WORK}/err")"
-assert_eq "${?}" "0" "exit code"
-assert_eq "${OUT}" "${GEN}" "stdout is only the path"
-assert_eq "$(cat "${OUT}")" 'echo "injected value"' "env var injected into the script"
-assert_contains "$(cat "${WORK}/err")" "noise from config on stdout" "config output goes to stderr"
+COMMAND='XX_T14="injected value" "${BIN}" env'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR="noise from config on stdout
+more noise"
+EXPECTED_CODE="0"
+test "exit code, stdout is only the path, config output goes to stderr"
 
-OUT="$(cat "$("${BIN}" ctx a 'b c' 2>/dev/null)")"
-assert_eq "${OUT}" "echo \"a+b c|${WORK}/project|${WORK}/project/xx.cjs\"" "context"
+COMMAND='cat "${GEN}"'
+EXPECTED_STDOUT='echo "injected value"'
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "env var injected into the script"
 
+COMMAND='cat "$("${BIN}" ctx a "b c" 2>/dev/null)"'
+EXPECTED_STDOUT="echo \"a+b c|${WORK}/project|${WORK}/project/xx.cjs\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "context"
 
 rm xx.cjs
 cat <<'EEE' > xx.mjs
 export default () => ({ esm: { command: `echo from esm`, confirm: false } });
 EEE
-assert_eq "$(cat "$("${BIN}" esm)")" "echo from esm" "xx.mjs"
 
-echo "  XX_T14='injected value' xx env"
-exit 0
+COMMAND='cat "$("${BIN}" esm)"'
+EXPECTED_STDOUT="echo from esm"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "xx.mjs"

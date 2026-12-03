@@ -1,5 +1,8 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
+
+# xx 1
 
 cat <<'EEE' > xx.cjs
 module.exports = () => ({
@@ -11,15 +14,32 @@ module.exports = () => ({
 });
 EEE
 
-EXPECTED="$(printf '  1 - first\n  2 - a\n  3 - b\n  4 - 1\n  5 - last')"
-assert_eq "$("${BIN}" --list)" "${EXPECTED}" "order in --list"
+COMMAND='"${BIN}" --list'
+EXPECTED_STDOUT="$(printf '  1 - first\n  2 - a\n  3 - b\n  4 - 1\n  5 - last')"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "order in --list"
 
-assert_eq "$(cat "$("${BIN}" 1)")" "echo first" "xx 1 picks first row of the menu, not command named 1"
-assert_eq "$(cat "$("${BIN}" 5)")" "echo last" "xx 5"
-assert_eq "$(cat "$("${BIN}" b)")" "echo b" "xx b"
+COMMAND='cat "$("${BIN}" 1)"'
+EXPECTED_STDOUT="echo first"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "xx 1 picks first row of the menu, not command named 1"
 
-"${BIN}" 6 > /dev/null 2>&1
-assert_eq "${?}" "1" "exit code for number out of range"
+COMMAND='cat "$("${BIN}" 5)"'
+EXPECTED_STDOUT="echo last"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "xx 5"
 
-echo "  xx 1"
-exit 0
+COMMAND='cat "$("${BIN}" b)"'
+EXPECTED_STDOUT="echo b"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "xx b"
+
+COMMAND='"${BIN}" 6'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: function >6< not defined in >${WORK}/project/xx.cjs<"
+EXPECTED_CODE="1"
+test "exit code for number out of range"

@@ -1,7 +1,24 @@
-# Shared setup for all tests, source it at the top of every test/testNNN/test.sh:
+# Shared setup for all tests. Every test/testNNN/test.sh starts with these three lines:
 #
 #   DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+#   source "${DIR}/../../bash/test.sh" "${0}"
 #   source "${DIR}/../_lib.sh"
+#
+# bash/test.sh is the testing library (copy of the one shipped with the bash-tests skill, never
+# modified here): function "test" runs COMMAND and compares its stdout, stderr and exit code with
+# EXPECTED_STDOUT, EXPECTED_STDERR and EXPECTED_CODE. All four are set before EVERY call:
+#
+#   COMMAND='"${BIN}" --list'
+#   EXPECTED_STDOUT="  1 - build"
+#   EXPECTED_STDERR=""
+#   EXPECTED_CODE="0"
+#   test "--list"
+#
+# COMMAND is evaluated when "test" is called, in a subshell: written in single quotes it sees
+# the variables and functions of the test script as they are at that moment.
+# No "exit" at the end of a test script: the summary and the exit code come from the library.
+# This file has to be sourced after the library: it replaces its EXIT trap with one which
+# also removes WORK.
 #
 # What the test gets:
 #   ROOT   - root of the repository
@@ -12,6 +29,8 @@
 #   XX_TMP - ${WORK}/tmp     (TMP_GEN_DIR = directory where scripts generated without .git go)
 #   pwd    - ${WORK}/project (empty, no .git)
 #   XX_BIN, XX_NODE_BINARY   - set, the rest of XX_* env vars and NODE_OPTIONS are unset
+#   contains, lacks          - filters for COMMAND, when only a fragment of the output matters
+#   fail                     - for the preparation of a test (mkdir, git init ...), not for assertions
 #
 # Result of xx depends on pwd, on .git and on ~/xx.*, that's why each test is isolated this way.
 
@@ -62,7 +81,13 @@ unset XX_RELEASES
 
 WORK="$(cd "$(mktemp -d)" && pwd -P)"
 
-trap 'rm -rf "${WORK}"' EXIT
+# the library reports the result on EXIT, the temporary directory is removed before it does
+__lib_exit() {
+  local CODE="${?}"
+  rm -rf "${WORK}"
+  test_result "${CODE}"
+}
+trap __lib_exit EXIT
 
 mkdir -p "${WORK}/home" "${WORK}/project" "${WORK}/tmp"
 
@@ -90,29 +115,45 @@ FAKE="${WORK}/fake-program"
 printf '#!/bin/bash\necho "I am something else"\n' > "${FAKE}"
 chmod a+x "${FAKE}"
 
+# Something the test needs could not be prepared (not an assertion: those are made with "test").
+# The script ends, the library reports that not all tests were executed.
 fail() {
   echo "${0} error: ${1}"
   exit 1
 }
 
-# assert_eq <actual> <expected> <what is compared>
-assert_eq() {
-  if [[ "${1}" != "${2}" ]]; then
-    fail "${3}: expected >${2}< got >${1}<"
+# Filters for COMMAND, for the cases where only a fragment of the output matters
+# (the output is long, or has parts which differ between machines):
+#
+#   COMMAND='"${BIN}" --help 2>&1 | contains "xx --list"'
+#   EXPECTED_STDOUT="contains"
+#
+# The fragment may have more than one line. When the check fails the whole input is printed,
+# so the error of "test" shows what the command really returned.
+# Exit code of such COMMAND is the one of the filter (0), the one of the command is lost:
+# when it matters too, print it in the COMMAND: ( "${BIN}" --list 2>&1; echo "code=${?}" ) | contains ...
+
+# contains <fragment>: prints "contains" when stdin has the fragment
+contains() {
+  local TEXT
+  TEXT="$(cat)"
+  if [[ "${TEXT}" == *"${1}"* ]]; then
+    echo "contains"
+  else
+    echo "NOT FOUND: >${1}< in:"
+    echo "${TEXT}"
   fi
 }
 
-# assert_contains <text> <fragment> <what is checked>
-assert_contains() {
-  if [[ "${1}" != *"${2}"* ]]; then
-    fail "${3}: >${2}< not found in >${1}<"
-  fi
-}
-
-# assert_not_contains <text> <fragment> <what is checked>
-assert_not_contains() {
-  if [[ "${1}" == *"${2}"* ]]; then
-    fail "${3}: >${2}< found in >${1}<"
+# lacks <fragment>: prints "lacks" when stdin doesn't have the fragment
+lacks() {
+  local TEXT
+  TEXT="$(cat)"
+  if [[ "${TEXT}" == *"${1}"* ]]; then
+    echo "FOUND: >${1}< in:"
+    echo "${TEXT}"
+  else
+    echo "lacks"
   fi
 }
 
@@ -154,21 +195,30 @@ EEE
 check_config() {
   local FILE="${1}"
   local FLAVOUR="${2}"
-  local LABEL="${3}"
+  local WHAT="${3}"
   local NAME="cmd-${RANDOM}"
-  local OUT
 
   write_config "${FILE}" "${FLAVOUR}" "${NAME}"
 
-  OUT="$("${BIN}" --list 2>&1)"
-  assert_eq "${OUT}" "  1 - ${NAME}" "${LABEL}: --list"
+  COMMAND='"${BIN}" --list'
+  EXPECTED_STDOUT="  1 - ${NAME}"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${WHAT}: --list"
 
-  OUT="$("${BIN}" --gen "${NAME}" 2>&1)"
-  assert_contains "${OUT}" "echo \"${NAME} executed\"" "${LABEL}: --gen"
+  COMMAND='"${BIN}" --gen "${NAME}" | contains "echo \"${NAME} executed\""'
+  EXPECTED_STDOUT="contains"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${WHAT}: --gen"
 
+  local SHELL_BIN
   for SHELL_BIN in /bin/bash zsh; do
-    OUT="$("${SHELL_BIN}" -c "source \"${XXSH}\" ${NAME}; echo \"code=\${?}\"" 2>&1)"
-    assert_eq "${OUT}" "$(printf '%s executed\ncode=0' "${NAME}")" "${LABEL}: executed through xx.sh in ${SHELL_BIN}"
+    COMMAND='"${SHELL_BIN}" -c "source \"${XXSH}\" ${NAME}"'
+    EXPECTED_STDOUT="${NAME} executed"
+    EXPECTED_STDERR=""
+    EXPECTED_CODE="0"
+    test "${WHAT}: executed through xx.sh in ${SHELL_BIN}"
   done
 
   rm "${FILE}"

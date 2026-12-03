@@ -473,6 +473,7 @@ $ xx --list
   ```
 
   `shell` is what the shell had before the file was applied
+
 - a file without any variable of `xx`: no line
 
 **A `.env` tracked by git is not read.** When `<repository>/.env` is tracked and has a variable of `xx` in it, `xx` ignores the file and says so instead:

@@ -1,6 +1,9 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
+# xx a b -- c d -- e f: arguments of nested menus
+#
 # Nested menus: "--" separates arguments of each nested xx, one segment per level
 #
 #   xx a b -- c d -- e f -- g h
@@ -124,48 +127,120 @@ CFG="${MENUS}/l1.cjs"
 
 # ---- the binary alone -------------------------------------------------------------------------
 
+# the same directory = the same file for every generated script of this test, --gen prints its path
+GENERATED="$("${BIN}" --config "${CFG}" zzz)" || fail "path of the generated script"
+
 # without "--" the script is exactly the script of the command
-OUT="$("${BIN}" --config "${CFG}" --gen zzz one two 2> /dev/null)"
-assert_not_contains "${OUT}" "XX_REST" "--gen without --: no XX_REST in the script"
-FILE="$("${BIN}" --config "${CFG}" zzz one two)"
-assert_eq "$(cat "${FILE}")" 'echo "L1 zzz"' "without -- the generated script is untouched"
+COMMAND='"${BIN}" --config "${CFG}" --gen zzz one two'
+EXPECTED_STDOUT="xx: script generated >${GENERATED}<, content:
+echo \"L1 zzz\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--gen without --: no XX_REST in the script"
+
+COMMAND='cat "$("${BIN}" --config "${CFG}" zzz one two)"'
+EXPECTED_STDOUT="echo \"L1 zzz\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "without -- the generated script is untouched"
 
 # with "--": one line at the top, split on the FIRST "--" only, every word quoted
-FILE="$("${BIN}" --config "${CFG}" zzz one -- c "d d" -- e "it's" '$HOME' '*' -x)"
-assert_eq "$(cat "${FILE}")" "XX_REST=('c' 'd d' '--' 'e' 'it'\\''s' '\$HOME' '*' '-x')
-echo \"L1 zzz\"" "generated script with --"
-OUT="$("${BIN}" --config "${CFG}" --gen zzz one -- c "d d" -- e 2> /dev/null)"
-assert_contains "${OUT}" "XX_REST=('c' 'd d' '--' 'e')
-echo \"L1 zzz\"" "--gen shows XX_REST"
-FILE="$("${BIN}" --config "${CFG}" zzz --)"
-assert_eq "$(cat "${FILE}")" 'XX_REST=()
-echo "L1 zzz"' "nothing after --: empty XX_REST"
+COMMAND='cat "$("${BIN}" --config "${CFG}" zzz one -- c "d d" -- e "it'\''s" "\$HOME" "*" -x)"'
+EXPECTED_STDOUT="XX_REST=('c' 'd d' '--' 'e' 'it'\\''s' '\$HOME' '*' '-x')
+echo \"L1 zzz\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "generated script with --"
+
+COMMAND='"${BIN}" --config "${CFG}" --gen zzz one -- c "d d" -- e'
+EXPECTED_STDOUT="xx: script generated >${GENERATED}<, content:
+XX_REST=('c' 'd d' '--' 'e')
+echo \"L1 zzz\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--gen shows XX_REST"
+
+COMMAND='cat "$("${BIN}" --config "${CFG}" zzz --)"'
+EXPECTED_STDOUT="XX_REST=()
+echo \"L1 zzz\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "nothing after --: empty XX_REST"
 
 # ctx.args are own arguments only, ctx.rest is always an array
-assert_contains "$("${BIN}" --config "${CFG}" --gen ctx a "b c" -- d -- e 2> /dev/null)" \
-  'ctx: args=["a","b c"] rest=["d","--","e"]' "ctx.args and ctx.rest"
-assert_contains "$("${BIN}" --config "${CFG}" --gen ctx a 2> /dev/null)" 'ctx: args=["a"] rest=[]' "ctx.rest without --"
-assert_contains "$("${BIN}" --config "${CFG}" --gen ctx -- 2> /dev/null)" 'ctx: args=[] rest=[]' "ctx.rest with -- only"
+COMMAND='"${BIN}" --config "${CFG}" --gen ctx a "b c" -- d -- e'
+EXPECTED_STDOUT="xx: script generated >${GENERATED}<, content:
+XX_REST=('d' '--' 'e')
+echo 'ctx: args=[\"a\",\"b c\"] rest=[\"d\",\"--\",\"e\"]'"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "ctx.args and ctx.rest"
+
+COMMAND='"${BIN}" --config "${CFG}" --gen ctx a'
+EXPECTED_STDOUT="xx: script generated >${GENERATED}<, content:
+echo 'ctx: args=[\"a\"] rest=[]'"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "ctx.rest without --"
+
+COMMAND='"${BIN}" --config "${CFG}" --gen ctx --'
+EXPECTED_STDOUT="xx: script generated >${GENERATED}<, content:
+XX_REST=()
+echo 'ctx: args=[] rest=[]'"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "ctx.rest with -- only"
 
 # --list ignores it
-assert_eq "$("${BIN}" --config "${CFG}" --list -- x)" "$("${BIN}" --config "${CFG}" --list)" "--list with --"
+LIST="  1 - a
+  2 - sa
+  3 - ctx
+  4 - strict
+  5 - tool
+  6 - zzz"
+
+COMMAND='"${BIN}" --config "${CFG}" --list'
+EXPECTED_STDOUT="${LIST}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--list"
+
+COMMAND='"${BIN}" --config "${CFG}" --list -- x'
+EXPECTED_STDOUT="${LIST}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--list with --"
 
 # the way described for AI agents: the binary generates, the script gets only its own arguments
-FILE="$("${BIN}" --config "${CFG}" a b -- c d -- e f -- g h < /dev/null)"
-assert_eq "${?}" "0" "agent way: exit code"
-assert_eq "$(/bin/bash "${FILE}" b)" "L1 a: args=[b] rest=[c][d][--][e][f][--][g][h]
+COMMAND='"${BIN}" --config "${CFG}" a b -- c d -- e f -- g h > "${WORK}/agent.txt"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "agent way: exit code"
+
+FILE="$(cat "${WORK}/agent.txt")"
+
+COMMAND='/bin/bash "${FILE}" b'
+EXPECTED_STDOUT="L1 a: args=[b] rest=[c][d][--][e][f][--][g][h]
 L2 c: args=[d] rest=[e][f][--][g][h]
 L3 e: args=[f] rest=[g][h]
-L4 g: args=[h] rest=" "agent way: 4 levels"
+L4 g: args=[h] rest="
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "agent way: 4 levels"
 
-assert_contains "$("${BIN}" --help)" 'xx a b -- c d -- e f' "--help describes nested menus"
+COMMAND='"${BIN}" --help | contains "xx a b -- c d -- e f"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--help describes nested menus"
 
 # ---- through xx.sh, in bash and zsh -----------------------------------------------------------
 
 for SHELL_BIN in /bin/bash zsh; do
   # xx <args...>     every argument reaches xx exactly as given here
   xx() {
-    "${SHELL_BIN}" -c 'source "${0}" "${@}"; echo "code=${?}"' "${XXSH}" --config "${CFG}" "${@}" 2>&1
+    "${SHELL_BIN}" -c 'source "${0}" "${@}"; echo "code=${?}"' "${XXSH}" --config "${CFG}" "${@}"
   }
 
   # the same with the menu: what the menu draws (stderr) is dropped
@@ -174,109 +249,193 @@ for SHELL_BIN in /bin/bash zsh; do
   }
 
   # 4 levels, every level gets its own segment
-  assert_eq "$(xx a b -- c d -- e f -- g h)" "L1 a: args=[b] rest=[c][d][--][e][f][--][g][h]
+  COMMAND='xx a b -- c d -- e f -- g h'
+  EXPECTED_STDOUT="L1 a: args=[b] rest=[c][d][--][e][f][--][g][h]
 L2 c: args=[d] rest=[e][f][--][g][h]
 L3 e: args=[f] rest=[g][h]
 L4 g: args=[h] rest=
-code=0" "${SHELL_BIN}: 4 levels"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: 4 levels"
 
   # 3 levels, more arguments on one level, none on another
-  assert_eq "$(xx a x y -- c -- leaf z)" "L1 a: args=[x][y] rest=[c][--][leaf][z]
+  COMMAND='xx a x y -- c -- leaf z'
+  EXPECTED_STDOUT="L1 a: args=[x][y] rest=[c][--][leaf][z]
 L2 c: args= rest=[leaf][z]
 L3 leaf: args=[z] rest=
-code=0" "${SHELL_BIN}: 3 levels"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: 3 levels"
 
   # what is left after the last level is simply not used
-  assert_eq "$(xx a -- c -- leaf z -- not used)" "L1 a: args= rest=[c][--][leaf][z][--][not][used]
+  COMMAND='xx a -- c -- leaf z -- not used'
+  EXPECTED_STDOUT="L1 a: args= rest=[c][--][leaf][z][--][not][used]
 L2 c: args= rest=[leaf][z][--][not][used]
 L3 leaf: args=[z] rest=[not][used]
-code=0" "${SHELL_BIN}: rest on the last level"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: rest on the last level"
 
   # arguments survive all levels untouched
-  assert_eq "$(xx a "two words" -- c "it's" '$HOME' -- leaf '*' -x '"q"' 'a
-b' '')" "L1 a: args=[two words] rest=[c][it's][\$HOME][--][leaf][*][-x][\"q\"][a
+  COMMAND='xx a "two words" -- c "it'\''s" "\$HOME" -- leaf "*" -x "\"q\"" "a
+b" ""'
+  EXPECTED_STDOUT="L1 a: args=[two words] rest=[c][it's][\$HOME][--][leaf][*][-x][\"q\"][a
 b][]
 L2 c: args=[it's][\$HOME] rest=[leaf][*][-x][\"q\"][a
 b][]
 L3 leaf: args=[*][-x][\"q\"][a
 b][] rest=
-code=0" "${SHELL_BIN}: spaces, quotes, \$, *, leading dash, new line, empty argument"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: spaces, quotes, \$, *, leading dash, new line, empty argument"
 
   # number instead of name works on every level (l1: a=1, l2: c=1, l3: leaf=2)
-  assert_eq "$(xx 1 -- 1 -- 2 z)" "L1 a: args= rest=[1][--][2][z]
+  COMMAND='xx 1 -- 1 -- 2 z'
+  EXPECTED_STDOUT="L1 a: args= rest=[1][--][2][z]
 L2 c: args= rest=[2][z]
 L3 leaf: args=[z] rest=
-code=0" "${SHELL_BIN}: numbers"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: numbers"
 
   # empty segment = menu on that level. XX_TEST_KEYS is seen by every level, only the one
   # which opens the menu uses it
-  assert_eq "$(XX_TEST_KEYS="a,enter" xxmenu -- c d -- leaf z)" "L1 a: args= rest=[c][d][--][leaf][z]
+  COMMAND='XX_TEST_KEYS="a,enter" xxmenu -- c d -- leaf z'
+  EXPECTED_STDOUT="L1 a: args= rest=[c][d][--][leaf][z]
 L2 c: args=[d] rest=[leaf][z]
 L3 leaf: args=[z] rest=
-code=0" "${SHELL_BIN}: menu on level 1"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: menu on level 1"
 
-  assert_eq "$(XX_TEST_KEYS="c,enter" xxmenu a b -- -- leaf z)" "L1 a: args=[b] rest=[--][leaf][z]
+  COMMAND='XX_TEST_KEYS="c,enter" xxmenu a b -- -- leaf z'
+  EXPECTED_STDOUT="L1 a: args=[b] rest=[--][leaf][z]
 L2 c: args= rest=[leaf][z]
 L3 leaf: args=[z] rest=
-code=0" "${SHELL_BIN}: menu on level 2"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: menu on level 2"
 
-  assert_eq "$(XX_TEST_KEYS="leaf,enter" xxmenu a b -- c d --)" "L1 a: args=[b] rest=[c][d][--]
+  COMMAND='XX_TEST_KEYS="leaf,enter" xxmenu a b -- c d --'
+  EXPECTED_STDOUT="L1 a: args=[b] rest=[c][d][--]
 L2 c: args=[d] rest=
 L3 leaf: args= rest=
-code=0" "${SHELL_BIN}: menu on level 3"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: menu on level 3"
 
   # "xx a b --" is the same as "xx a b": the next level shows its menu (Esc = 130, travels back)
-  assert_eq "$(XX_TEST_KEYS="esc" xxmenu a b --)" "L1 a: args=[b] rest=
-code=130" "${SHELL_BIN}: nothing after --"
-  assert_eq "$(XX_TEST_KEYS="esc" xxmenu a b)" "L1 a: args=[b] rest=
-code=130" "${SHELL_BIN}: no -- at all"
+  COMMAND='XX_TEST_KEYS="esc" xxmenu a b --'
+  EXPECTED_STDOUT="L1 a: args=[b] rest=
+code=130"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: nothing after --"
+
+  COMMAND='XX_TEST_KEYS="esc" xxmenu a b'
+  EXPECTED_STDOUT="L1 a: args=[b] rest=
+code=130"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: no -- at all"
 
   # exit code of the leaf travels back through all levels, also "not found" of a nested level
-  assert_eq "$(xx a -- c -- code 7)" "L1 a: args= rest=[c][--][code][7]
+  COMMAND='xx a -- c -- code 7'
+  EXPECTED_STDOUT="L1 a: args= rest=[c][--][code][7]
 L2 c: args= rest=[code][7]
-code=7" "${SHELL_BIN}: exit code of the leaf"
-  OUT="$(xx a -- nope)"
-  assert_contains "${OUT}" "function >nope< not defined in >${MENUS}/l2.cjs<" "${SHELL_BIN}: unknown command on level 2"
-  assert_contains "${OUT}" "code=1" "${SHELL_BIN}: unknown command on level 2: exit code"
+code=7"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: exit code of the leaf"
+
+  COMMAND='xx a -- nope'
+  EXPECTED_STDOUT="L1 a: args= rest=[nope]
+code=1"
+  EXPECTED_STDERR="xx error: function >nope< not defined in >${MENUS}/l2.cjs<"
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: unknown command on level 2"
 
   # stdin reaches the leaf
-  assert_eq "$(echo "piped data" | xx a -- c -- stdin)" "L1 a: args= rest=[c][--][stdin]
+  COMMAND='echo "piped data" | xx a -- c -- stdin'
+  EXPECTED_STDOUT="L1 a: args= rest=[c][--][stdin]
 L2 c: args= rest=[stdin]
 L3 stdin: piped data
-code=0" "${SHELL_BIN}: stdin through 3 levels"
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: stdin through 3 levels"
 
   # bash 3.2 + set -u: the safe form works with no "--", with empty and with not empty rest
-  assert_eq "$(xx strict x)" "L1 strict: args=[x] rest=
-code=0" "${SHELL_BIN}: set -u without --"
-  assert_eq "$(xx strict x --)" "L1 strict: args=[x] rest=
-code=0" "${SHELL_BIN}: set -u with empty rest"
-  assert_eq "$(xx strict x -- y "z z")" "L1 strict: args=[x] rest=[y][z z]
-code=0" "${SHELL_BIN}: set -u with rest"
+  COMMAND='xx strict x'
+  EXPECTED_STDOUT="L1 strict: args=[x] rest=
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: set -u without --"
+
+  COMMAND='xx strict x --'
+  EXPECTED_STDOUT="L1 strict: args=[x] rest=
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: set -u with empty rest"
+
+  COMMAND='xx strict x -- y "z z"'
+  EXPECTED_STDOUT="L1 strict: args=[x] rest=[y][z z]
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: set -u with rest"
 
   # a leaf can use the rest itself, e.g. to pass literal "--" to a tool
-  assert_eq "$(xx tool build -- --watch)" "L1 tool: args= rest=[build][--][--watch]
-code=0" "${SHELL_BIN}: literal -- for a tool"
+  COMMAND='xx tool build -- --watch'
+  EXPECTED_STDOUT="L1 tool: args= rest=[build][--][--watch]
+code=0"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: literal -- for a tool"
 
   # source: true on every level: sourced branches keep their own XX_REST after nested xx ended,
   # the leaf changes the shell of the user, and XX_REST of the user is what it was before
-  OUT="$("${SHELL_BIN}" -c 'XX_REST=(mine); source "${0}" "${@}"; echo "code=${?} sourced=${XX_SOURCED} mine=${XX_REST[*]}"' \
-    "${XXSH}" --config "${CFG}" sa b -- sc d -- sleaf f -- g h 2>&1)"
-  assert_eq "${OUT}" "L1 sa: args=[b] rest=[sc][d][--][sleaf][f][--][g][h]
+  INNER='XX_REST=(mine); source "${0}" "${@}"; echo "code=${?} sourced=${XX_SOURCED} mine=${XX_REST[*]}"'
+
+  COMMAND='"${SHELL_BIN}" -c "${INNER}" "${XXSH}" --config "${CFG}" sa b -- sc d -- sleaf f -- g h'
+  EXPECTED_STDOUT="L1 sa: args=[b] rest=[sc][d][--][sleaf][f][--][g][h]
 L2 sc: args=[d] rest=[sleaf][f][--][g][h]
 L1 sa after: args=[b] rest=[sc][d][--][sleaf][f][--][g][h]
-code=0 sourced=L3-f-g h mine=mine" "${SHELL_BIN}: source: true on 3 levels"
+code=0 sourced=L3-f-g h mine=mine"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: source: true on 3 levels"
 
   # nothing is left behind when the user had no XX_REST
-  OUT="$("${SHELL_BIN}" -c 'source "${0}" "${@}"; echo "code=${?} left=${XX_REST[*]-nothing}"' \
-    "${XXSH}" --config "${CFG}" sa -- c -- leaf z 2>&1 | tail -n 1)"
-  assert_eq "${OUT}" "code=0 left=nothing" "${SHELL_BIN}: XX_REST doesn't stay in the shell"
+  INNER='source "${0}" "${@}"; echo "code=${?} left=${XX_REST[*]-nothing}"'
+
+  COMMAND='"${SHELL_BIN}" -c "${INNER}" "${XXSH}" --config "${CFG}" sa -- c -- leaf z'
+  EXPECTED_STDOUT="L1 sa: args= rest=[c][--][leaf][z]
+L2 c: args= rest=[leaf][z]
+L3 leaf: args=[z] rest=
+L1 sa after: args= rest=[c][--][leaf][z]
+code=0 left=nothing"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: XX_REST doesn't stay in the shell"
 
   # a sourced command called without "--" never sees XX_REST of somebody else
   # (level 2 gets nothing, so it opens its menu: Esc, otherwise it waits for a key in a real terminal)
-  OUT="$(XX_TEST_KEYS="esc" "${SHELL_BIN}" -c 'XX_REST=(mine); source "${0}" "${@}"; echo "code=${?}"' \
-    "${XXSH}" --config "${CFG}" sa b 2> /dev/null < /dev/null | head -n 1)"
-  assert_eq "${OUT}" "L1 sa: args=[b] rest=" "${SHELL_BIN}: sourced command without --"
-done
+  INNER='XX_REST=(mine); source "${0}" "${@}"; echo "code=${?}"'
 
-echo "  xx a b -- c d -- e f: arguments of nested menus"
-exit 0
+  COMMAND='XX_TEST_KEYS="esc" "${SHELL_BIN}" -c "${INNER}" "${XXSH}" --config "${CFG}" sa b 2> /dev/null | head -n 1'
+  EXPECTED_STDOUT="L1 sa: args=[b] rest="
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: sourced command without --"
+done

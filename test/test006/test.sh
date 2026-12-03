@@ -1,7 +1,10 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
-mkdir sub
+# source xx.sh src   (bash and zsh)
+
+mkdir sub || fail "mkdir sub"
 cat <<'EEE' > xx.cjs
 module.exports = () => ({
   src: { command: `export XX_T6="from-source"; cd sub`, confirm: false, source: true },
@@ -11,23 +14,36 @@ module.exports = () => ({
 });
 EEE
 
-"${BIN}" src > /dev/null
-assert_eq "${?}" "55" "exit code of binary for source: true"
+# stdout is the path of the generated script: its name is a hash (no .git here)
+COMMAND='"${BIN}" src > /dev/null'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="55"
+test "exit code of binary for source: true"
 
 for SHELL_BIN in /bin/bash zsh; do
-  OUT="$("${SHELL_BIN}" -c "source \"${XXSH}\" src; echo \"\${XX_T6}|\$(basename \"\$(pwd)\")\"")"
-  assert_eq "${OUT}" "from-source|sub" "${SHELL_BIN}: source: true changes current shell"
+  COMMAND='"${SHELL_BIN}" -c "source \"${XXSH}\" src; echo \"\${XX_T6}|\$(basename \"\$(pwd)\")\""'
+  EXPECTED_STDOUT="from-source|sub"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: source: true changes current shell"
 
-  OUT="$("${SHELL_BIN}" -c "source \"${XXSH}\" nosrc; echo \"\${XX_T6}|\$(basename \"\$(pwd)\")\"")"
-  assert_eq "${OUT}" "|project" "${SHELL_BIN}: without source current shell is untouched"
+  COMMAND='"${SHELL_BIN}" -c "source \"${XXSH}\" nosrc; echo \"\${XX_T6}|\$(basename \"\$(pwd)\")\""'
+  EXPECTED_STDOUT="|project"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: without source current shell is untouched"
 
-  OUT="$("${SHELL_BIN}" -c "source \"${XXSH}\" failing; echo \"code=\${?}\"")"
-  assert_eq "${OUT}" "code=7" "${SHELL_BIN}: return code of sourced script"
+  COMMAND='"${SHELL_BIN}" -c "source \"${XXSH}\" failing; echo \"code=\${?}\""'
+  EXPECTED_STDOUT="code=7"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: return code of sourced script"
 
   # "set -e" in sourced script would close the terminal on first failing command, so it is neutralised
-  OUT="$("${SHELL_BIN}" -c "source \"${XXSH}\" sete; echo \"\${XX_T6}\"; false; echo still-here")"
-  assert_eq "${OUT}" "$(printf 'after-false\nstill-here')" "${SHELL_BIN}: set -e of sourced script doesn't close or infect the shell"
+  COMMAND='"${SHELL_BIN}" -c "source \"${XXSH}\" sete; echo \"\${XX_T6}\"; false; echo still-here"'
+  EXPECTED_STDOUT="$(printf 'after-false\nstill-here')"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "${SHELL_BIN}: set -e of sourced script doesn't close or infect the shell"
 done
-
-echo "  source xx.sh src   (bash and zsh)"
-exit 0

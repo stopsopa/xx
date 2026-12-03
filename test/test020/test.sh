@@ -1,5 +1,8 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
+
+# xx <name>   (config in ./xx.ts, ./xx.js, ./xx.mjs, ./xx.cjs)
 
 # without .git
 check_config xx.ts ts "./xx.ts"
@@ -9,7 +12,7 @@ check_config xx.mjs esm "./xx.mjs"
 check_config xx.cjs cjs "./xx.cjs"
 
 # with empty .git next to it
-mkdir .git
+mkdir .git || fail "mkdir .git"
 
 check_config xx.ts ts "./xx.ts with .git"
 check_config xx.js esm "./xx.js (es module) with .git"
@@ -18,11 +21,13 @@ check_config xx.mjs esm "./xx.mjs with .git"
 check_config xx.cjs cjs "./xx.cjs with .git"
 
 # nothing anywhere: error lists what was looked for and where
-OUT="$("${BIN}" --list 2>&1)"
-assert_eq "${?}" "1" "exit code when there is no config"
-assert_contains "${OUT}" "looked for xx.ts, xx.js, xx.mjs, xx.cjs in:" "error when there is no config"
-assert_contains "${OUT}" "${WORK}/project/.git" "error lists .git"
-assert_contains "${OUT}" "${WORK}/home" "error lists home"
+COMMAND='"${BIN}" --list'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR="xx error: config not found, looked for xx.ts, xx.js, xx.mjs, xx.cjs in:
+  ${WORK}/project/.git
+  ${WORK}/project
+  ${WORK}/home
 
-echo "  xx <name>   (config in ./xx.ts, ./xx.js, ./xx.mjs, ./xx.cjs)"
-exit 0
+  to create one run: xx --init"
+EXPECTED_CODE="1"
+test "no config: exit code, the error lists file names, .git, pwd and home"

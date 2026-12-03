@@ -99,7 +99,28 @@ One test alone:
 
 Things worth knowing when writing a test:
 
-- Start with the two lines every test starts with (`DIR=...` and `source "${DIR}/../_lib.sh"`). `test/_lib.sh` gives the test an empty temporary directory as `pwd`, another one as `HOME` and another as `XX_TMP`, because result of `xx` depends on `pwd`, on `.git`, on `~/xx.*` and scripts without `.git` go to `XX_TMP`. It also sets `XX_BIN` and `XX_NODE_BINARY` (resolved from `node` in `PATH` unless you set it yourself) and unsets `NODE_OPTIONS` and the rest of `XX_*`.
+- Start with the three lines every test starts with:
+
+  ```sh
+  DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+  source "${DIR}/../../bash/test.sh" "${0}"
+  source "${DIR}/../_lib.sh"
+  ```
+
+- `bash/test.sh` is the testing library: a copy of the one shipped with the [bash-tests](https://github.com/stopsopa/bash-tests) skill, never modified here (to update it copy it again). Every assertion is made with its function `test`, which runs `COMMAND` and compares stdout, stderr and the exit code with the expected ones. All four variables are set before every call:
+
+  ```sh
+  COMMAND='"${BIN}" --list'
+  EXPECTED_STDOUT="  1 - build"
+  EXPECTED_STDERR=""
+  EXPECTED_CODE="0"
+  test "--list"
+  ```
+
+  `COMMAND` is evaluated in a subshell when `test` is called: in single quotes it sees the variables and functions of the test as they are at that moment. No `exit` at the end of a test, the summary and the exit code come from the library. The library defines a function named `test`, so use `[[ ... ]]` in test scripts.
+
+- `test/_lib.sh` (sourced after the library, it replaces its EXIT trap with one which also removes the temporary directory) gives the test an empty temporary directory as `pwd`, another one as `HOME` and another as `XX_TMP`, because result of `xx` depends on `pwd`, on `.git`, on `~/xx.*` and scripts without `.git` go to `XX_TMP`. It also sets `XX_BIN` and `XX_NODE_BINARY` (resolved from `node` in `PATH` unless you set it yourself), unsets `NODE_OPTIONS` and the rest of `XX_*`, and sets `GIT_CEILING_DIRECTORIES` so no env file above the test can be found.
+- When only a fragment of the output matters (`--help`, parts which differ between machines) pipe the command into `contains "<fragment>"` or `lacks "<fragment>"` from `test/_lib.sh`, the expected stdout is then `contains` / `lacks`. `fail` is only for preparation which went wrong (`mkdir`, `git init`), not for assertions.
 - `write_config` and `check_config` from `test/_lib.sh` create a config of given flavour (`ts`, `esm`, `cjs`) and check that it is listed, generated and executed (see `test/test019`).
 - `xx --init` in tests never touches the network: `XX_INIT_CONFIG` points to a local json with local paths (see `test/test016`).
 - The menu is driven without a terminal: `XX_TEST_KEYS="down,down,enter"` (list of keys in `src/menu.rs`, struct `Scripted`). What would be drawn goes to stderr. `XX_TEST_SIZE="60x20"` sets size of the "terminal".

@@ -1,7 +1,10 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+source "${DIR}/../../bash/test.sh" "${0}"
 source "${DIR}/../_lib.sh"
 
-mkdir .git
+# XX_TEST_KEYS=n xx ask
+
+mkdir .git || fail "mkdir .git"
 GEN="${WORK}/project/.git/xx_generated.sh"
 
 cat <<'EEE' > xx.cjs
@@ -12,42 +15,82 @@ module.exports = () => ({
 });
 EEE
 
-OUT="$(XX_TEST_KEYS="n" "${BIN}" ask 2>"${WORK}/err")"
-assert_eq "${?}" "10" "exit code after answering no"
-assert_eq "$(cat "${GEN}")" "echo ask" "script is written even when not confirmed"
-assert_contains "$(cat "${WORK}/err")" "Run command?" "question is shown"
+# the question goes to stderr with colors and cursor movements: only its text is checked (separately),
+# where there should be no question stderr has to be empty
 
-XX_TEST_KEYS="y" "${BIN}" ask > /dev/null 2>&1
-assert_eq "${?}" "0" "exit code after answering y"
+COMMAND='XX_TEST_KEYS="n" "${BIN}" ask 2> /dev/null'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="10"
+test "exit code after answering no"
 
-XX_TEST_KEYS="enter" "${BIN}" ask > /dev/null 2>&1
-assert_eq "${?}" "0" "exit code after Enter (default is yes)"
+COMMAND='cat "${GEN}"'
+EXPECTED_STDOUT="echo ask"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "script is written even when not confirmed"
 
-XX_TEST_KEYS="ctrlc" "${BIN}" ask > /dev/null 2>&1
-assert_eq "${?}" "130" "exit code after Ctrl+C on the question"
+COMMAND='XX_TEST_KEYS="n" "${BIN}" ask 2>&1 > /dev/null | contains "Run command?"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "question is shown"
 
-ERR="$(XX_CONFIRM=false XX_TEST_KEYS="n" "${BIN}" ask 2>&1 > /dev/null)"
-assert_eq "${?}" "0" "exit code with XX_CONFIRM=false"
-assert_not_contains "${ERR}" "Run command?" "no question with XX_CONFIRM=false"
+COMMAND='XX_TEST_KEYS="y" "${BIN}" ask 2> /dev/null'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code after answering y"
+
+COMMAND='XX_TEST_KEYS="enter" "${BIN}" ask 2> /dev/null'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code after Enter (default is yes)"
+
+COMMAND='XX_TEST_KEYS="ctrlc" "${BIN}" ask 2> /dev/null'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="130"
+test "exit code after Ctrl+C on the question"
+
+COMMAND='XX_CONFIRM=false XX_TEST_KEYS="n" "${BIN}" ask'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code with XX_CONFIRM=false, no question with XX_CONFIRM=false"
 
 # the old name XXCONFIRM is not recognised anymore
-ERR="$(XXCONFIRM=false XX_TEST_KEYS="n" "${BIN}" ask 2>&1 > /dev/null)"
-assert_eq "${?}" "10" "exit code with the old XXCONFIRM=false"
-assert_contains "${ERR}" "Run command?" "question is asked with the old XXCONFIRM=false"
+COMMAND='XXCONFIRM=false XX_TEST_KEYS="n" "${BIN}" ask 2> /dev/null'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="10"
+test "exit code with the old XXCONFIRM=false"
 
-ERR="$(XX_TEST_KEYS="n" "${BIN}" noask 2>&1 > /dev/null)"
-assert_eq "${?}" "0" "exit code with confirm: false"
-assert_not_contains "${ERR}" "Run command?" "no question with confirm: false"
+COMMAND='XXCONFIRM=false XX_TEST_KEYS="n" "${BIN}" ask 2>&1 > /dev/null | contains "Run command?"'
+EXPECTED_STDOUT="contains"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "question is asked with the old XXCONFIRM=false"
 
-ERR="$(XX_TEST_KEYS="n" "${BIN}" default 2>&1 > /dev/null)"
-assert_eq "${?}" "0" "exit code without confirm (default is false)"
-assert_not_contains "${ERR}" "Run command?" "no question without confirm"
+COMMAND='XX_TEST_KEYS="n" "${BIN}" noask'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code with confirm: false, no question with confirm: false"
 
-# through the wrapper: not confirmed script is not executed
-OUT="$(XX_TEST_KEYS="n" /bin/bash -c "source \"${XXSH}\" ask; echo \"code=\${?}\"" 2>/dev/null)"
-assert_contains "${OUT}" "no confirmation to execute" "wrapper info"
-assert_contains "${OUT}" "code=10" "wrapper return code"
-assert_not_contains "${OUT}" "$(printf '\nask\n')" "script was not executed"
+COMMAND='XX_TEST_KEYS="n" "${BIN}" default'
+EXPECTED_STDOUT="${GEN}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "exit code without confirm (default is false), no question without confirm"
 
-echo "  XX_TEST_KEYS=n xx ask"
-exit 0
+# through the wrapper: not confirmed script is not executed (no line "ask" in the output)
+COMMAND='XX_TEST_KEYS="n" /bin/bash -c "source \"${XXSH}\" ask; echo \"code=\${?}\"" 2> /dev/null'
+EXPECTED_STDOUT="
+    xx info: generating ${GEN} success - no confirmation to execute
+
+code=10"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "wrapper info, wrapper return code, script was not executed"
