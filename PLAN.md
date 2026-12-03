@@ -39,7 +39,7 @@ xx.sh  (sourced, bash 3.2+ and zsh)
   1. __xx_check_bin: XX_BIN defined, exists, executable, md5 on the embedded list
   2. --help --version --list --init --esm --gen --env --update: run the binary, return its code
      (--update: path of xx.sh itself is passed in __XX_SH_PATH, the binary can't know it)
-     (--env with broken XX_BIN: raw values of XX_* env vars are printed after the error)
+     (--env with broken XX_BIN: raw values of XX_* env vars are printed after the error, on stderr)
   3. everything else:
         GENERATED="$("${XX_BIN}" "$@" < /dev/null)" ; CODE=$?
             │
@@ -163,6 +163,7 @@ In bash, `echo data | xx name` with `source: true` cannot change the current she
 
 ```
 src/main.rs      arguments, exit codes, --help --version --list --init --esm --gen --env, main flow
+src/envfile.rs   the env file (.git/.env, .env): lookup, parser, applied to the environment at the top of main
 src/update.rs    --update
 src/locate.rs    config lookup, git dir, generated-script path, ~/ expansion
 src/node.rs      XX_NODE_BINARY check, XX_NODE_OPTIONS

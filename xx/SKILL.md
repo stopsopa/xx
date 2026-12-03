@@ -350,7 +350,8 @@ Errors of the config (syntax, wrong shape) are printed by `--list` with the path
 
 ## Other
 
-- `"$XX" --env` lists all `XX_*` env vars, one block for each: description, `default`, `shell` (what is defined) and `used by xx` (the final value). `"$XX" --help` has everything else and the same list at the end.
+- `XX_*` env vars can also come from an env file, `<repository>/.git/.env` or else `<repository>/.env` (root of the repository, found walking up; outside of one `./.env`). The file wins over the shell, an empty value (`XX_CONFIG=`) switches a variable off. When a file was imported `xx` says so in its first line: `<path>/.git/.env found and imported: XX_CONFIG`. It is on stdout for `--list` and `--gen` (skip that line when parsing), on stderr when a command is run and for `--list --json`. A `.env` tracked by git is not read.
+- `"$XX" --env` prints the `XX_*` vars which are defined as `NAME=value` (`--env export`: with `export `), after the env file was applied; stderr has one `# ...` line saying where they came from. `"$XX" --help` ends with the list of all of them: description, `default`, `shell`, `env file` (only when the file defines it) and `used by xx` (the final value).
 - Setup problems (`XX_NODE_BINARY`, md5 mismatch between `xx.sh` and the binary) and `xx --update` are for the user to handle in their own terminal.
 
 # Nested configs: calling a command deep in a tree of xx.ts files

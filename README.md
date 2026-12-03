@@ -219,6 +219,7 @@ xx --list [--json]          # print commands
 xx --init [ts|js|mjs|cjs]   # download template of the config, default ts
 xx --esm [path]             # download template xx.ts to given file or directory
 xx --update [tag|--check]   # replace xx.sh and the binary with the latest (or given) release
+xx --env [export]           # variables of xx which are defined, NAME=value (see "The env file")
 xx --help
 xx --version
 ```
@@ -373,10 +374,11 @@ In every variable holding a path, `~/` at the beginning means your home director
 | `XX_RELEASES`     | no       | binary  | Where `--update` takes releases from.                    |
 | `XX_CONFIG`       | no       | binary  | Config to use instead of searching for one.              |
 
-`xx --env` (and the end of `xx --help`) lists all of them, one block for each variable: what it is for, the default, what is defined in your shell and the value `xx` really works with right now (after applying defaults and expanding `~/`). Values are between `>` and `<`, so an empty one and spaces around a value are visible:
+The end of `xx --help` lists all of them, one block for each variable: what it is for, the default, what is defined in your shell and the value `xx` really works with right now (after applying defaults and expanding `~/`). Values are between `>` and `<`, so an empty one and spaces around a value are visible:
 
 ```
-$ xx --env
+$ xx --help
+...
 XX_NODE_BINARY:
   REQUIRED. Absolute path to node binary, checked on every run (in all paths below
   "~/" at the beginning means home directory)
@@ -401,9 +403,108 @@ XX_CONFIRM:
 ...
 ```
 
-It is a list and not a table on purpose: a table is as wide as its longest value, so one url or path made every row wrap in the terminal. In a list a long value wraps alone. The block of one variable: `xx --env | grep -A 6 '^XX_TMP:'`.
+It is a list and not a table on purpose: a table is as wide as its longest value, so one url or path made every row wrap in the terminal. In a list a long value wraps alone.
 
-A variable which is not defined and one defined as empty are the same thing for `xx` (the default is used), both are shown as `><` in `shell`. When `XX_NODE_BINARY` is wrong the reason is printed under the list. When `XX_BIN` is wrong the list can't be printed (it comes from the binary): `xx.sh` says what is wrong with `XX_BIN` and prints just the raw values.
+A variable which is not defined and one defined as empty are the same thing for `xx` (the default is used), both are shown as `><` in `shell`. When `XX_NODE_BINARY` is wrong the list says so, the reason is printed by any command which needs node (`xx --list`).
+
+### The env file
+
+All of the variables above except `XX_BIN` can also be defined for one project, in an env file. **What the file defines wins over what the shell exports**: a variable exported once for every project in `~/.zshrc` can be changed, or switched off, in one repository.
+
+```sh
+# ~/.zshrc: one config with my tools, in every directory
+export XX_CONFIG="~/tools/xx.ts"
+
+# <repository>/.git/.env: this repository has its own menu, and never asks "Run command?"
+XX_CONFIG=
+XX_CONFIRM=false
+```
+
+**Where it is looked for**, at every start of `xx`. The first file which exists is the one, the other is not looked at (they are not merged):
+
+1. `<repository>/.git/.env`
+2. `<repository>/.env`
+
+`<repository>` is the root of the git repository the current directory is in, also when `xx` is called in a subdirectory (the config `xx.*` is still searched only in the current directory, but `XX_CONFIG` from the env file works in the whole repository). Outside of a repository: only `./.env`. No file: `xx` works with what the shell defines, nothing is printed about it.
+
+`.git/.env` is first because `.git` is never cloned and never pushed: that file is private to one clone by construction.
+
+**What is taken from it:**
+
+- only the variables of `xx` (the list of `xx --help`, without `XX_BIN`: `xx.sh` needs that one to find the binary, before the binary can read anything). Every other line is ignored without a word, so the `.env` of a project with its `DATABASE_URL` and `PORT` is fine
+- an empty value wins too: `XX_CONFIG=` means "not defined here", also when the shell exports a value
+- a variable the file doesn't mention keeps the value of the shell, or its default
+
+**The format:**
+
+```sh
+# a comment
+XX_TMP=/var/tmp/xx                  # a comment after a value without quotes
+export XX_CONFIG="/Users/me/my tools/xx.ts"
+XX_INIT_CONFIG='/path/with $dollar #and hash/init.json'
+XX_CONFIRM=
+```
+
+- one `NAME=value` in each line, `export ` in front is allowed and ignored. Empty lines, lines starting with `#` and lines which are not `NAME=value` are skipped
+- `"double quotes"`: the quotes are removed, `\"` and `\\` inside are a quote and a backslash. `'single quotes'`: the quotes are removed, nothing inside is special. Without quotes the value ends at ` #`, spaces around it are removed
+- **nothing is expanded**: `${HOME}` and `$(command)` stay as they are written, `xx` reads the file, no shell does. `~/` at the beginning of a path works as in every variable of `xx`
+- a name which is in the file twice: the last one counts
+
+**`xx` says which file it imported**, it never changes its configuration silently. The line is the first one printed:
+
+```
+$ xx --list
+/Users/me/project/.git/.env found and imported: XX_CONFIG, XX_CONFIRM
+  1 - build
+  2 - test
+```
+
+- `--list`, `--gen`, `--init`, `--esm`, `--update`: on stdout
+- running a command (`xx build`, the menu) and `--list --json`: on **stderr**, because stdout there is not a message of `xx`: it is the output of your command (`xx report | jq`) or json
+- `--version`: not printed, the output stays exactly as it was. `--help` says it in its text (`Here: ...`) and shows the value of the file in the list, in one more line between `shell` and `used by xx`:
+
+  ```
+  XX_CONFIRM:
+    false: skip all "Run command?" questions (asked by commands with confirm: true)
+      default     : >true<
+      shell       : ><
+      env file    : >false<
+      used by xx  : >false< (never ask "Run command?")
+  ```
+
+  `shell` is what the shell had before the file was applied
+- a file without any variable of `xx`: no line
+
+**A `.env` tracked by git is not read.** When `<repository>/.env` is tracked and has a variable of `xx` in it, `xx` ignores the file and says so instead:
+
+```
+/Users/me/project/.env is tracked by git: it is NOT read (a file which comes with a clone must not configure xx). Use .git/.env
+```
+
+A tracked file arrives with `git clone` and `git pull`. `XX_NODE_BINARY` is a program `xx` runs, so a repository of somebody else could make `xx` run anything on your machine. `.git/.env` can't be delivered that way, it has no such rule.
+
+### `xx --env`
+
+Prints the variables of `xx` which are defined (not empty), with the values `xx` works with after the env file was applied, in the order of `xx --help`. Variables which only have their default are not printed.
+
+```sh
+xx --env               # NAME=value
+xx --env export        # export NAME=value
+eval "$(xx --env export)"
+```
+
+```
+$ xx --env
+# /Users/me/project/.git/.env found and imported: XX_CONFIRM
+XX_NODE_BINARY='~/.nvm/versions/node/v24.22.1/bin/node'
+XX_BIN='~/.xx/xx-bin'
+XX_CONFIRM=false
+```
+
+- **stdout has nothing but these lines**, it is made for `eval`. Values are quoted for a shell when they need it, so `eval` gives back exactly the value (`~/` stays as you wrote it)
+- **stderr has one line starting with `# `** which says where the values came from: the file which was imported, a file which was found with nothing for `xx` in it, a tracked `.env` which was refused, or `# no env file (.git/.env, .env): only what the shell defines`
+- any other argument is an error: `--env takes nothing or 'export'`, exit code 1
+- when `XX_BIN` is wrong nothing is printed on stdout: `xx.sh` says on stderr what is wrong and prints the raw values of the shell there
 
 ### `XX_BIN`
 

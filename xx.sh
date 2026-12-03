@@ -8,6 +8,10 @@
 #   export XX_NODE_BINARY="/path/to/node"
 #   alias xx='source "/path/to/xx.sh"'
 #
+# The rest of XX_* variables (xx --help) can also be defined for one project in an env file,
+# <repository>/.git/.env or <repository>/.env: the binary reads it at every start and what the file
+# defines wins over the shell. Not XX_BIN: this file needs it to find the binary.
+#
 # Usage:
 #   xx                         open the menu
 #   xx <name|number> [args]    run command directly, args are passed to its script
@@ -316,16 +320,18 @@ __xx_main() {
     echo "xx.sh ${__XX_VERSION}"
   fi
 
-  # list of all env vars used by xx is printed by the binary (it knows defaults and final values).
-  # When the binary can't be used the reason is printed and then at least the raw values
-  if [[ "${#}" = "1" && "${1}" = "--env" ]]; then
+  # xx --env [export]: variables of xx which are defined, NAME=value, printed by the binary
+  # (it knows the env file: .git/.env, .env). stdout is only that list, it is made for eval,
+  # so nothing is printed to stdout here.
+  # When the binary can't be used the reason is printed and then at least the raw values (stderr)
+  if [[ "${1}" = "--env" ]]; then
     if __xx_check_bin; then
-      __xx_bin --env < /dev/null
+      __xx_bin "${@}" < /dev/null
       return "${?}"
     fi
     cat <<EEE >&2
 
-values of env vars as this shell sees them:
+values of env vars as this shell sees them (the env file is read by the binary, not here):
 XX_NODE_BINARY >${XX_NODE_BINARY-}<
 XX_NODE_OPTIONS >${XX_NODE_OPTIONS-}<
 XX_BIN >${XX_BIN-}<

@@ -110,6 +110,7 @@ Things worth knowing when writing a test:
 
 ```
 src/main.rs        arguments, exit codes, --help --version --list --init --esm --gen --env, main flow
+src/envfile.rs     the env file (.git/.env, .env): where it is, parser, values put into the environment first thing in main
 src/update.rs      --update: latest release, download, checksums, test of the pair, replacing both files
 src/locate.rs      where is the config, where to write the generated script
 src/node.rs        XX_NODE_BINARY check, XX_NODE_OPTIONS

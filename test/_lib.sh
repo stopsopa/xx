@@ -78,6 +78,10 @@ export HOME="${WORK}/home"
 # zsh would read startup files of the real user from here
 export ZDOTDIR="${WORK}/home"
 
+# xx looks for an env file (.git/.env, .env) in the root of the repository the current directory
+# is in, walking up. Nothing above the directory of the test can be found this way
+export GIT_CEILING_DIRECTORIES="${WORK}"
+
 cd "${WORK}/project"
 
 # program which exists, is executable, answers to everything, and is neither node nor xx

@@ -20,6 +20,7 @@
  * The other part of the contract is checked by xx.sh alone: md5 of this binary has to be
  * one of the hashes embedded in xx.sh by the build (bash/embed.sh).
  */
+mod envfile;
 mod loader;
 mod locate;
 mod menu;
@@ -42,6 +43,22 @@ const INIT_CONFIG: &str = "https://stopsopa.github.io/xx/init.json";
 const ENV_INIT_CONFIG: &str = "XX_INIT_CONFIG";
 const ENV_CONFIG: &str = "XX_CONFIG";
 
+// all env vars of xx, in the order of --help
+const VARS: [&str; 8] = [
+    node::ENV_BINARY,
+    node::ENV_OPTIONS,
+    "XX_BIN",
+    ENV_INIT_CONFIG,
+    "XX_CONFIRM",
+    "XX_TMP",
+    update::ENV_RELEASES,
+    ENV_CONFIG,
+];
+
+// XX_BIN is the only one the env file can't define: xx.sh needs it to find this binary,
+// before anything here runs. Taken from the file it would be one path for xx.sh and another for --update
+const NOT_FROM_ENV_FILE: &str = "XX_BIN";
+
 // value of --config given in command line (set once, at the beginning of main)
 static CONFIG_ARG: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
@@ -57,8 +74,9 @@ fn fail(message: &str) -> ! {
 }
 
 fn help() {
-    let (vars, _) = vars_list("see: xx --env");
-println!(
+    let vars = vars_list();
+    let here = envfile::describe();
+    println!(
         "xx {VERSION}
 {HOMEPAGE}
 
@@ -100,6 +118,12 @@ Usage:
   xx --update [tag|--check]  replace xx.sh and the binary with the latest release (or given one,
                              e.g. v0.1.0). Both files are downloaded, verified and tested
                              together before anything is replaced. --check only reports
+  xx --env [export]          print the variables of xx which are defined, with the values xx
+                             works with (after the env file was applied), one in a line:
+                             NAME=value, with \"export\": export NAME=value. Values are quoted
+                             for a shell, stdout has nothing else (where they came from is said
+                             on stderr), so it can be evaluated:
+                               eval \"$(xx --env export)\"
   xx --help
   xx --version
 
@@ -154,14 +178,24 @@ Fields of a command, only \"command\" is required:
   <% name %> in command and description is replaced with the name of the command.
   xx --list --json shows all of the above for every command, as xx understood it
 
+Env file: variables of xx for one project. Looked for at every start, the first file
+which exists is the one, the other is not looked at:
+  <root of the git repository>/.git/.env
+  <root of the git repository>/.env        outside of a repository: ./.env
+Only the variables listed below are taken from it (all except XX_BIN), and what the file
+defines wins over the shell. An empty value (XX_CONFIG=) switches the variable off, also
+when the shell exports it. Format: NAME=value in each line, \"export \" in front is allowed,
+# comments, \"double\" or 'single' quotes, nothing is expanded. A .env tracked by git is
+not read (use .git/.env). When a file was imported every command says so in its first line.
+Here: {here}
+
 Environment variables (default: what xx uses when nothing is defined, shell:
-what is defined in this shell, used by xx: what this run works with; values are
-between > and <):
+what is defined in this shell, env file: what the env file defines - shown only
+when it does, used by xx: what this run works with; values are between > and <):
 
 {vars}
 
-  xx --env            only the list above
-                      (when XX_NODE_BINARY is not usable also the reason why)
+  xx --env            the ones which are defined, as NAME=value
 
 Details: {HOMEPAGE}#environment-variables"
     );
@@ -242,17 +276,15 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
  *     what it is for (wrapped, no line of it longer than 88 characters)
  *       default     : >what xx uses when nothing is defined<
  *       shell       : >what is defined in this shell, empty also when not defined<
+ *       env file    : >what the env file defines< (the line is there only when it does)
  *       used by xx  : >what this run works with, after defaults and expanding "~/"< (note)
  *
  * Values are never truncated nor wrapped here, the terminal wraps them when it has to.
- *
- * node_hint - said next to XX_NODE_BINARY when it is not usable (where to look for the reason)
- * Returns the list and the reason why node is not usable (None: it is fine).
  */
-fn vars_list(node_hint: &str) -> (String, Option<String>) {
+fn vars_list() -> String {
     let home = home();
     // empty means not defined, in every variable of xx
-    let shell = |name: &str| std::env::var(name).unwrap_or_default();
+    let now = |name: &str| std::env::var(name).unwrap_or_default();
     // required path: expanded, or said to be missing
     let path = |name: &str| match std::env::var(name) {
         Ok(v) if !v.trim().is_empty() => {
@@ -273,7 +305,7 @@ fn vars_list(node_hint: &str) -> (String, Option<String>) {
                 Ok(n) => format!(">{}< (node {})", n.path, n.version),
                 Err(_) => match path(node::ENV_BINARY) {
                     missing if missing.starts_with("><") => missing,
-                    found => format!("{found} (not usable, {node_hint})"),
+                    found => format!("{found} (not usable, to see why: xx --list)"),
                 },
             },
         ),
@@ -287,12 +319,12 @@ fn vars_list(node_hint: &str) -> (String, Option<String>) {
                     ">{}< (${{NODE_OPTIONS}} is ignored)",
                     v.to_string_lossy()
                 ),
-                None => format!(">{}< (taken from ${{NODE_OPTIONS}})", shell("NODE_OPTIONS")),
+                None => format!(">{}< (taken from ${{NODE_OPTIONS}})", now("NODE_OPTIONS")),
             },
         ),
         (
             "XX_BIN",
-            "REQUIRED by xx.sh. Absolute path to this binary, xx.sh accepts only the binary it was built with (md5 of the file is checked)".to_string(),
+            "REQUIRED by xx.sh. Absolute path to this binary, xx.sh accepts only the binary it was built with (md5 of the file is checked). The only variable which is not taken from the env file: xx.sh needs it before the binary starts".to_string(),
             String::new(),
             path("XX_BIN"),
         ),
@@ -359,28 +391,58 @@ fn vars_list(node_hint: &str) -> (String, Option<String>) {
             out.push(format!("  {line}"));
         }
         out.push(format!("    default     : >{default}<"));
-        out.push(format!("    shell       : >{}<", shell(name)));
+        // what the shell had before the env file was applied
+        out.push(format!(
+            "    shell       : >{}<",
+            envfile::shell_value(name).unwrap_or_default()
+        ));
+        if let Some(value) = envfile::file_value(name) {
+            out.push(format!("    env file    : >{value}<"));
+        }
         out.push(format!("    used by xx  : {used}"));
         out.push(String::new());
     }
     // no empty line after the last block
     out.pop();
 
-    (out.join("\n"), node.err())
+    debug_assert!(vars.iter().map(|v| v.0).eq(VARS));
+
+    out.join("\n")
+}
+
+// value as a word of a shell: as it is when nothing in it is special, in single quotes otherwise
+fn env_quote(value: &str) -> String {
+    let plain = !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c));
+    if plain {
+        value.to_string()
+    } else {
+        shell_quote(value)
+    }
 }
 
 /**
- * xx --env: the list of env vars alone (the same one --help has), and when node from
- * XX_NODE_BINARY is not usable the reason why, with exit code 1.
+ * xx --env [export]: variables of xx which are defined (not empty) after the env file was
+ * applied, NAME=value in each line, in the order of --help.
+ * stdout has nothing but these lines, it is made for eval. Where the values came from
+ * is said on stderr.
  */
-fn env() {
-    let (vars, node_error) = vars_list("see below");
+fn env(args: &[String]) {
+    let prefix = match args {
+        [] => "",
+        [form] if form == "export" => "export ",
+        _ => fail("--env takes nothing or 'export'"),
+    };
 
-    println!("{vars}");
+    eprintln!("# {}", envfile::describe());
 
-    if let Some(e) = node_error {
-        eprintln!("\nxx error: {e}");
-        exit(1);
+    for name in VARS {
+        match std::env::var(name) {
+            Ok(value) if !value.is_empty() => println!("{prefix}{name}={}", env_quote(&value)),
+            _ => {}
+        }
     }
 }
 
@@ -914,6 +976,21 @@ fn split(args: &[String]) -> Input<'_> {
 }
 
 fn main() {
+    // Before anything reads an env var: values of the env file (.git/.env, .env) replace
+    // the ones of the shell, see envfile.rs
+    let from_file: Vec<&str> = VARS
+        .into_iter()
+        .filter(|name| *name != NOT_FROM_ENV_FILE)
+        .collect();
+    envfile::load(&from_file);
+
+    // "xx --help | head": end quietly like every other tool, not with a panic of println!
+    // (rust ignores SIGPIPE by default)
+    // SAFETY: called once, before any thread is started
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+
     let mut args: Vec<String> = std::env::args().skip(1).collect();
 
     let config_arg = take_config(&mut args).unwrap_or_else(|e| fail(&e));
@@ -923,12 +1000,30 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--help") | Some("-h") => return help(),
         Some("--version") | Some("-V") => return println!("xx {VERSION}"),
-        // only as the only argument, otherwise it is a name of a command like any other
-        Some("--env") if args.len() == 1 => return env(),
-        Some("--update") => {
-            return update::update(&args[1..]).unwrap_or_else(|e| fail(&e));
-        }
+        // stdout is only the list, it is made for eval: the env file is said on stderr there
+        Some("--env") => return env(&args[1..]),
         _ => {}
+    }
+
+    // Which env file configured this run: the first line, before anything else is printed.
+    // On stdout where stdout is a message of xx for a person. On stderr where stdout is data:
+    // json, and running a command (there stdout of the binary is the path of the script
+    // for xx.sh, and stdout of xx as a whole belongs to the command: xx name | jq)
+    if let Some(line) = envfile::summary() {
+        let for_person = match args.first().map(String::as_str) {
+            Some("--list") => args.get(1).map(String::as_str) != Some("--json"),
+            Some("--init" | "--esm" | "--gen" | "--update") => true,
+            _ => false,
+        };
+        if for_person {
+            println!("{line}");
+        } else {
+            eprintln!("{line}");
+        }
+    }
+
+    if args.first().map(String::as_str) == Some("--update") {
+        return update::update(&args[1..]).unwrap_or_else(|e| fail(&e));
     }
 
     // everything else: node is checked first, on every run

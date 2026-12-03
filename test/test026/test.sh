@@ -146,14 +146,14 @@ assert_contains "${FRAME}" "/tools dir/menu.cjs" "menu in narrow terminal keeps 
 FRAME="$(XX_TEST_KEYS="esc" "${BIN}" 2>&1 > /dev/null)"
 assert_not_contains "${FRAME}" "config:" "menu without --config is unchanged"
 
-# --env
-OUT="$("${BIN}" --config "${CFG}" --env)"
-assert_contains "${OUT}" ">${CFG}< (from --config, it wins)" "--env with --config"
-OUT="$(XX_CONFIG="../tools dir" "${BIN}" --env)"
+# the list of env vars in --help
+OUT="$("${BIN}" --config "${CFG}" --help)"
+assert_contains "${OUT}" ">${CFG}< (from --config, it wins)" "--help with --config"
+OUT="$(XX_CONFIG="../tools dir" "${BIN}" --help)"
 assert_eq "$(echo "${OUT}" | grep -A 6 '^XX_CONFIG:' | tail -n 3)" "    default     : ><
     shell       : >../tools dir<
-    used by xx  : >${TOOLS}/xx.mjs<" "--env with XX_CONFIG"
-assert_contains "$("${BIN}" --env | grep -A 6 '^XX_CONFIG:')" "used by xx  : >< (not used, the config is searched" "--env without config"
+    used by xx  : >${TOOLS}/xx.mjs<" "--help with XX_CONFIG"
+assert_contains "$("${BIN}" --help | grep -A 6 '^XX_CONFIG:')" "used by xx  : >< (not used, the config is searched" "--help without config"
 assert_contains "$("${BIN}" --help)" "alias ai='xx --config" "--help has the alias example"
 
 # ---- through xx.sh, in bash and zsh -----------------------------------------------------------
@@ -198,7 +198,7 @@ code=0" "${SHELL_BIN}: directory"
   assert_eq "$(xx "--config \"${TOOLS}\" --list")" "  1 - indir
 code=0" "${SHELL_BIN}: --list"
   assert_contains "$(xx "--config \"${CFG}\" --gen marker")" 'echo "marker of menu.cjs"' "${SHELL_BIN}: --gen"
-  assert_contains "$(xx "--config \"${CFG}\" --env")" ">${CFG}< (from --config, it wins)" "${SHELL_BIN}: --env"
+  assert_contains "$(xx "--config \"${CFG}\" --help")" ">${CFG}< (from --config, it wins)" "${SHELL_BIN}: --help"
 
   # menu, what is after -- is in XX_REST (test/test027)
   OUT="$(XX_TEST_KEYS="tool,enter" xx "--config \"${CFG}\" -- a b" 2>&1 | tail -n 2)"

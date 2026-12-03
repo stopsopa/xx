@@ -8,7 +8,7 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
 - **Breaking**: `xx -- args` used to mean "open the menu, pass `args` to the picked command", and `xx name a -- b` passed `--` and `b` to the script. Now what follows `--` is never in `${1}`, `${2}`..., it is in `XX_REST`. A command which wants it says so: `tool "\${@}" "\${XX_REST[@]}"`, or `npm run build -- "\${XX_REST[@]}"` to give a tool its literal `--`.
 - **`ctx.rest`**: new, everything after the first `--` (always an array). `ctx.args` are the arguments up to it.
 - Calls without `--` behave exactly as before, the generated script is unchanged.
-- **Env vars in `xx --help` and `xx --env` are a list of blocks, not a table.** A table is as wide as its longest value: one path or url made every row wrap in the terminal and the columns were gone. Now there is one block for each variable, a long value wraps alone:
+- **Env vars in `xx --help` are a list of blocks, not a table.** A table is as wide as its longest value: one path or url made every row wrap in the terminal and the columns were gone. Now there is one block for each variable, a long value wraps alone:
 
   ```
   XX_TMP:
@@ -19,7 +19,24 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
       used by xx  : >/tmp< (scripts in >/tmp/xx-1000<)
   ```
 
-  The variables, their defaults and their meaning did not change. What changed with it: `xx --help` now ends with the same list `xx --env` prints (before it had only the descriptions, and the values were in the table of `--env`), so it shows the values of your shell too; a variable which is not defined is `><` in `shell` (before: `not defined`), the same as one defined as empty, because both mean "use the default"; anything parsing the old `name | value | default | final` rows has to read blocks instead (`xx --env | grep -A 6 '^XX_TMP:'`).
+  The variables, their defaults and their meaning did not change. What changed with it: the list is at the end of `xx --help` (before it had only the descriptions, and the values were in the table of `--env`), so the help shows the values of your shell too; a variable which is not defined is `><` in `shell` (before: `not defined`), the same as one defined as empty, because both mean "use the default".
+
+- **The env file: `.git/.env`, else `.env`. What it defines wins over the shell.** `xx` reads it at every start, the first file which exists is the one and the other is not looked at: `<repository>/.git/.env`, then `<repository>/.env` (`<repository>` is the root of the git repository the current directory is in, also from a subdirectory; outside of a repository only `./.env`). Only variables of `xx` are taken from it (all except `XX_BIN`, which `xx.sh` needs before the binary starts), the rest of the file is ignored. So a variable exported once in `~/.zshrc` can be changed for one project, and an empty value switches it off: `XX_CONFIG=` in the file means "not defined here", also when the shell exports it. Format: `NAME=value` lines, `export ` allowed, `#` comments, `"double"` and `'single'` quotes, nothing is expanded.
+  - **A `.env` tracked by git is not read** (when it has a variable of `xx`), `xx` says `<path>/.env is tracked by git: it is NOT read (...). Use .git/.env`. A tracked file comes with `git clone` and `git pull`, and `XX_NODE_BINARY` is a program `xx` runs: a repository of somebody else must not be able to choose it. `.git/.env` never comes with a clone.
+  - **When a file was imported the first line every command prints says so**: `/path/project/.git/.env found and imported: XX_CONFIG, XX_CONFIRM`. On stdout for `--list`, `--gen`, `--init`, `--esm`, `--update`. On stderr when a command is run (`xx build`, the menu) and for `--list --json`: stdout there is the output of your command or json. Not printed by `--version`. `--help` has it in its text (`Here: ...`) and one more line, `env file`, in the block of each variable the file defines; `shell` there is the value before the file.
+  - Did not change: the variables, their defaults, their meaning. A machine without an env file behaves exactly as before, nothing more is printed.
+- **`xx --env [export]`** (breaking): prints the variables of `xx` which are defined, as `xx` uses them after the env file was applied, made for `eval`. Before it printed the list which is now at the end of `xx --help`.
+
+  ```
+  $ xx --env
+  # /path/project/.git/.env found and imported: XX_CONFIRM
+  XX_NODE_BINARY='~/.nvm/versions/node/v24.22.1/bin/node'
+  XX_BIN='~/.xx/xx-bin'
+  XX_CONFIRM=false
+  $ eval "$(xx --env export)"      # the same lines with "export " in front
+  ```
+
+  stdout has only these lines (values quoted for a shell when they need it, variables which only have their default are not printed), the line starting with `# ` is on stderr. Any other argument: `--env takes nothing or 'export'`, exit code 1. `xx --env something` used to run the command named `--env`, that is gone.
 
 ## v1.1.0
 
