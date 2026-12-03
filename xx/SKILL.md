@@ -350,7 +350,7 @@ Errors of the config (syntax, wrong shape) are printed by `--list` with the path
 
 ## Other
 
-- `"$XX" --env` shows all `XX_*` env vars with final values, `"$XX" --help` everything else.
+- `"$XX" --env` lists all `XX_*` env vars, one block for each: description, `default`, `shell` (what is defined) and `used by xx` (the final value). `"$XX" --help` has everything else and the same list at the end.
 - Setup problems (`XX_NODE_BINARY`, md5 mismatch between `xx.sh` and the binary) and `xx --update` are for the user to handle in their own terminal.
 
 # Nested configs: calling a command deep in a tree of xx.ts files

@@ -8,6 +8,18 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
 - **Breaking**: `xx -- args` used to mean "open the menu, pass `args` to the picked command", and `xx name a -- b` passed `--` and `b` to the script. Now what follows `--` is never in `${1}`, `${2}`..., it is in `XX_REST`. A command which wants it says so: `tool "\${@}" "\${XX_REST[@]}"`, or `npm run build -- "\${XX_REST[@]}"` to give a tool its literal `--`.
 - **`ctx.rest`**: new, everything after the first `--` (always an array). `ctx.args` are the arguments up to it.
 - Calls without `--` behave exactly as before, the generated script is unchanged.
+- **Env vars in `xx --help` and `xx --env` are a list of blocks, not a table.** A table is as wide as its longest value: one path or url made every row wrap in the terminal and the columns were gone. Now there is one block for each variable, a long value wraps alone:
+
+  ```
+  XX_TMP:
+    directory for generated scripts when there is no .git: ${XX_TMP}/xx-<uid>/<hash of
+    pwd>.sh (not defined: ${TMPDIR} of the system, then /tmp)
+      default     : >${TMPDIR}, then /tmp<
+      shell       : ><
+      used by xx  : >/tmp< (scripts in >/tmp/xx-1000<)
+  ```
+
+  The variables, their defaults and their meaning did not change. What changed with it: `xx --help` now ends with the same list `xx --env` prints (before it had only the descriptions, and the values were in the table of `--env`), so it shows the values of your shell too; a variable which is not defined is `><` in `shell` (before: `not defined`), the same as one defined as empty, because both mean "use the default"; anything parsing the old `name | value | default | final` rows has to read blocks instead (`xx --env | grep -A 6 '^XX_TMP:'`).
 
 ## v1.1.0
 

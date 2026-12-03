@@ -373,22 +373,37 @@ In every variable holding a path, `~/` at the beginning means your home director
 | `XX_RELEASES`     | no       | binary  | Where `--update` takes releases from.                    |
 | `XX_CONFIG`       | no       | binary  | Config to use instead of searching for one.              |
 
-`xx --env` shows all of them in a table: what is in the environment, what is the default and the final value `xx` really works with right now (after applying defaults and expanding `~/`):
+`xx --env` (and the end of `xx --help`) lists all of them, one block for each variable: what it is for, the default, what is defined in your shell and the value `xx` really works with right now (after applying defaults and expanding `~/`). Values are between `>` and `<`, so an empty one and spaces around a value are visible:
 
 ```
 $ xx --env
-name            | value                                    | default                                 | final (used by xx right now)
-XX_NODE_BINARY  | >~/.nvm/versions/node/v24.22.1/bin/node< | none, required                          | >/home/me/.nvm/versions/node/v24.22.1/bin/node< (node v24.22.1)
-XX_NODE_OPTIONS | ><                                       | ${NODE_OPTIONS}                         | >--inspect< (taken from ${NODE_OPTIONS})
-XX_BIN          | >~/.xx/xx-bin<                           | none, required                          | >/home/me/.xx/xx-bin<
-XX_INIT_CONFIG  | not defined                              | https://stopsopa.github.io/xx/init.json | >https://stopsopa.github.io/xx/init.json<
-XX_CONFIRM      | not defined                              | true                                    | true (ask when the command has confirm: true)
-XX_TMP          | not defined                              | ${TMPDIR}, then /tmp                    | >/tmp< (scripts in >/tmp/xx-1000<)
-XX_RELEASES     | not defined                              | https://github.com/stopsopa/xx/releases | >https://github.com/stopsopa/xx/releases<
-XX_CONFIG       | not defined                              | none: .git/xx.* ./xx.* ~/xx.*           | not used, the config is searched
+XX_NODE_BINARY:
+  REQUIRED. Absolute path to node binary, checked on every run (in all paths below
+  "~/" at the beginning means home directory)
+    default     : ><
+    shell       : >~/.nvm/versions/node/v24.22.1/bin/node<
+    used by xx  : >/home/me/.nvm/versions/node/v24.22.1/bin/node< (node v24.22.1)
+
+XX_NODE_OPTIONS:
+  when not empty, NODE_OPTIONS of node started by xx is set to this value (not defined
+  or empty: NODE_OPTIONS is passed as it is, a single space " " gives node empty
+  NODE_OPTIONS)
+    default     : >${NODE_OPTIONS}<
+    shell       : ><
+    used by xx  : >--inspect< (taken from ${NODE_OPTIONS})
+
+XX_CONFIRM:
+  false: skip all "Run command?" questions (asked by commands with confirm: true)
+    default     : >true<
+    shell       : ><
+    used by xx  : >true< (ask when the command has confirm: true)
+
+...
 ```
 
-`not defined` and `><` (defined, empty) are shown differently, but they mean the same: the default is used. When `XX_NODE_BINARY` is wrong the reason is printed under the table. When `XX_BIN` is wrong the table can't be printed (it comes from the binary): `xx.sh` says what is wrong with `XX_BIN` and prints just the raw values.
+It is a list and not a table on purpose: a table is as wide as its longest value, so one url or path made every row wrap in the terminal. In a list a long value wraps alone. The block of one variable: `xx --env | grep -A 6 '^XX_TMP:'`.
+
+A variable which is not defined and one defined as empty are the same thing for `xx` (the default is used), both are shown as `><` in `shell`. When `XX_NODE_BINARY` is wrong the reason is printed under the list. When `XX_BIN` is wrong the list can't be printed (it comes from the binary): `xx.sh` says what is wrong with `XX_BIN` and prints just the raw values.
 
 ### `XX_BIN`
 

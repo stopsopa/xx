@@ -40,7 +40,6 @@ const HOMEPAGE: &str = "https://github.com/stopsopa/xx";
 // generated from templates/xx.ts by transpile.sh when Pages are published
 const INIT_CONFIG: &str = "https://stopsopa.github.io/xx/init.json";
 const ENV_INIT_CONFIG: &str = "XX_INIT_CONFIG";
-const RELEASES: &str = update::RELEASES;
 const ENV_CONFIG: &str = "XX_CONFIG";
 
 // value of --config given in command line (set once, at the beginning of main)
@@ -58,7 +57,8 @@ fn fail(message: &str) -> ! {
 }
 
 fn help() {
-    println!(
+    let (vars, _) = vars_list("see: xx --env");
+println!(
         "xx {VERSION}
 {HOMEPAGE}
 
@@ -154,29 +154,14 @@ Fields of a command, only \"command\" is required:
   <% name %> in command and description is replaced with the name of the command.
   xx --list --json shows all of the above for every command, as xx understood it
 
-Environment variables:
-  XX_NODE_BINARY      required: absolute path to node binary, checked on every run
-                      (in all paths below \"~/\" at the beginning means home directory)
-  XX_NODE_OPTIONS     when not empty, NODE_OPTIONS of node started by xx is set to this value
-                      (not defined or empty: NODE_OPTIONS is passed as it is,
-                      a single space \" \" gives node empty NODE_OPTIONS)
-  XX_BIN              required by xx.sh: absolute path to this binary, xx.sh accepts only
-                      the binary it was built with (md5 of the file is checked)
-  XX_INIT_CONFIG      used by --init and --esm: url or path of json with locations of templates
-                      {{\"ts\": \"url or path\", \"js\": \"...\", \"mjs\": \"...\", \"cjs\": \"...\"}}
-                      default: {INIT_CONFIG}
-  XX_CONFIRM=false    skip all \"Run command?\" questions (asked by commands with confirm: true)
-  XX_TMP              directory for generated scripts when there is no .git:
-                      ${{XX_TMP}}/xx-<uid>/<hash of pwd>.sh
-                      (not defined: ${{TMPDIR}} of the system, then /tmp)
-  XX_RELEASES         used by --update: url or directory with releases
-                      default: {RELEASES}
-  XX_CONFIG           the same as --config <path>: file or directory with the config to use
-                      instead of searching for one. --config wins when both are given.
-                      Exported, it is also seen by xx called from a command of xx
+Environment variables (default: what xx uses when nothing is defined, shell:
+what is defined in this shell, used by xx: what this run works with; values are
+between > and <):
 
-  xx --env            table of all variables above: value, default and final value
-                      which xx really uses right now (after defaults and expanding \"~/\")
+{vars}
+
+  xx --env            only the list above
+                      (when XX_NODE_BINARY is not usable also the reason why)
 
 Details: {HOMEPAGE}#environment-variables"
     );
@@ -229,48 +214,72 @@ fn init_config_source() -> String {
     }
 }
 
+// text broken into lines of at most `width` characters, at spaces
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
 /**
- * xx --env
+ * Env vars xx reacts to, as a list of records (printed by --help and by --env).
+ * Not a table: a table is as wide as its longest value, one url or path makes every row
+ * wrap in the terminal and the columns are gone. One block for each variable:
  *
- * One row for every env var xx reacts to:
- *   value   - what is in the environment right now
- *   default - what is used when the variable is not defined
- *   final   - what xx really works with, after defaults and expanding "~/"
+ *   NAME:
+ *     what it is for (wrapped, no line of it longer than 88 characters)
+ *       default     : >what xx uses when nothing is defined<
+ *       shell       : >what is defined in this shell, empty also when not defined<
+ *       used by xx  : >what this run works with, after defaults and expanding "~/"< (note)
+ *
+ * Values are never truncated nor wrapped here, the terminal wraps them when it has to.
+ *
+ * node_hint - said next to XX_NODE_BINARY when it is not usable (where to look for the reason)
+ * Returns the list and the reason why node is not usable (None: it is fine).
  */
-fn env() {
+fn vars_list(node_hint: &str) -> (String, Option<String>) {
     let home = home();
-    let raw = |name: &str| match std::env::var(name) {
-        Ok(v) => format!(">{v}<"),
-        Err(_) => "not defined".to_string(),
-    };
+    // empty means not defined, in every variable of xx
+    let shell = |name: &str| std::env::var(name).unwrap_or_default();
+    // required path: expanded, or said to be missing
     let path = |name: &str| match std::env::var(name) {
         Ok(v) if !v.trim().is_empty() => {
             format!(">{}<", locate::expand_tilde(v.trim(), home.as_deref()))
         }
-        _ => "missing, it is required".to_string(),
+        _ => ">< (missing, it is required)".to_string(),
     };
 
     let node = node::resolve(home.as_deref());
 
-    let rows: Vec<[String; 4]> = vec![
-        [
-            "name".to_string(),
-            "value".to_string(),
-            "default".to_string(),
-            "final (used by xx right now)".to_string(),
-        ],
-        [
-            node::ENV_BINARY.to_string(),
-            raw(node::ENV_BINARY),
-            "none, required".to_string(),
+    // (name, description, default, used by xx - already with > < and a note after it)
+    let vars: Vec<(&str, String, String, String)> = vec![
+        (
+            node::ENV_BINARY,
+            "REQUIRED. Absolute path to node binary, checked on every run (in all paths below \"~/\" at the beginning means home directory)".to_string(),
+            String::new(),
             match &node {
                 Ok(n) => format!(">{}< (node {})", n.path, n.version),
-                Err(_) => format!("{} (not usable, see below)", path(node::ENV_BINARY)),
+                Err(_) => match path(node::ENV_BINARY) {
+                    missing if missing.starts_with("><") => missing,
+                    found => format!("{found} (not usable, {node_hint})"),
+                },
             },
-        ],
-        [
-            node::ENV_OPTIONS.to_string(),
-            raw(node::ENV_OPTIONS),
+        ),
+        (
+            node::ENV_OPTIONS,
+            "when not empty, NODE_OPTIONS of node started by xx is set to this value (not defined or empty: NODE_OPTIONS is passed as it is, a single space \" \" gives node empty NODE_OPTIONS)".to_string(),
             "${NODE_OPTIONS}".to_string(),
             // what node started by xx really gets as NODE_OPTIONS, and where it comes from
             match node::options() {
@@ -278,51 +287,51 @@ fn env() {
                     ">{}< (${{NODE_OPTIONS}} is ignored)",
                     v.to_string_lossy()
                 ),
-                None => format!("{} (taken from ${{NODE_OPTIONS}})", raw("NODE_OPTIONS")),
+                None => format!(">{}< (taken from ${{NODE_OPTIONS}})", shell("NODE_OPTIONS")),
             },
-        ],
-        [
-            "XX_BIN".to_string(),
-            raw("XX_BIN"),
-            "none, required".to_string(),
+        ),
+        (
+            "XX_BIN",
+            "REQUIRED by xx.sh. Absolute path to this binary, xx.sh accepts only the binary it was built with (md5 of the file is checked)".to_string(),
+            String::new(),
             path("XX_BIN"),
-        ],
-        [
-            ENV_INIT_CONFIG.to_string(),
-            raw(ENV_INIT_CONFIG),
+        ),
+        (
+            ENV_INIT_CONFIG,
+            "used by --init and --esm: url or path of json with locations of templates {\"ts\": \"url or path\", \"js\": \"...\", \"mjs\": \"...\", \"cjs\": \"...\"}".to_string(),
             INIT_CONFIG.to_string(),
             format!(">{}<", init_config_source()),
-        ],
-        [
-            "XX_CONFIRM".to_string(),
-            raw("XX_CONFIRM"),
+        ),
+        (
+            "XX_CONFIRM",
+            "false: skip all \"Run command?\" questions (asked by commands with confirm: true)".to_string(),
             "true".to_string(),
             if std::env::var("XX_CONFIRM").as_deref() == Ok("false") {
-                "false (never ask \"Run command?\")".to_string()
+                ">false< (never ask \"Run command?\")".to_string()
             } else {
-                "true (ask when the command has confirm: true)".to_string()
+                ">true< (ask when the command has confirm: true)".to_string()
             },
-        ],
-        [
-            "XX_TMP".to_string(),
-            raw("XX_TMP"),
+        ),
+        (
+            "XX_TMP",
+            "directory for generated scripts when there is no .git: ${XX_TMP}/xx-<uid>/<hash of pwd>.sh (not defined: ${TMPDIR} of the system, then /tmp)".to_string(),
             "${TMPDIR}, then /tmp".to_string(),
             format!(
                 ">{}< (scripts in >{}<)",
                 tmp_dir().display(),
                 tmp_dir().join(format!("xx-{}", uid())).display()
             ),
-        ],
-        [
-            update::ENV_RELEASES.to_string(),
-            raw(update::ENV_RELEASES),
+        ),
+        (
+            update::ENV_RELEASES,
+            "used by --update: url or directory with releases".to_string(),
             update::RELEASES.to_string(),
             format!(">{}<", update::releases()),
-        ],
-        [
-            ENV_CONFIG.to_string(),
-            raw(ENV_CONFIG),
-            "none: .git/xx.* ./xx.* ~/xx.*".to_string(),
+        ),
+        (
+            ENV_CONFIG,
+            "the same as --config <path>: file or directory with the config to use instead of searching for one. --config wins when both are given. Exported, it is also seen by xx called from a command of xx".to_string(),
+            String::new(),
             match config_request() {
                 Some((value, from)) => {
                     let from = if from == ENV_CONFIG {
@@ -332,34 +341,44 @@ fn env() {
                     };
                     match locate::explicit(&value, &cwd(), home.as_deref()) {
                         Ok(config) => format!(">{}<{from}", config.display()),
-                        Err(e) => format!("ERROR: {e}{from}"),
+                        Err(e) => format!(
+                            ">< (ERROR: {}){from}",
+                            e.split_whitespace().collect::<Vec<_>>().join(" ")
+                        ),
                     }
                 }
-                None => "not used, the config is searched".to_string(),
+                None => ">< (not used, the config is searched: .git/xx.* ./xx.* ~/xx.*)".to_string(),
             },
-        ],
+        ),
     ];
 
-    let mut widths = [0usize; 3];
-    for row in &rows {
-        for (i, w) in widths.iter_mut().enumerate() {
-            *w = (*w).max(row[i].chars().count());
+    let mut out = Vec::new();
+    for (name, about, default, used) in &vars {
+        out.push(format!("{name}:"));
+        for line in wrap(about, 84) {
+            out.push(format!("  {line}"));
         }
+        out.push(format!("    default     : >{default}<"));
+        out.push(format!("    shell       : >{}<", shell(name)));
+        out.push(format!("    used by xx  : {used}"));
+        out.push(String::new());
     }
-    for row in &rows {
-        println!(
-            "{:<a$} | {:<b$} | {:<c$} | {}",
-            row[0],
-            row[1],
-            row[2],
-            row[3],
-            a = widths[0],
-            b = widths[1],
-            c = widths[2]
-        );
-    }
+    // no empty line after the last block
+    out.pop();
 
-    if let Err(e) = node {
+    (out.join("\n"), node.err())
+}
+
+/**
+ * xx --env: the list of env vars alone (the same one --help has), and when node from
+ * XX_NODE_BINARY is not usable the reason why, with exit code 1.
+ */
+fn env() {
+    let (vars, node_error) = vars_list("see below");
+
+    println!("{vars}");
+
+    if let Some(e) = node_error {
         eprintln!("\nxx error: {e}");
         exit(1);
     }

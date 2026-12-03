@@ -316,7 +316,7 @@ __xx_main() {
     echo "xx.sh ${__XX_VERSION}"
   fi
 
-  # table of all env vars used by xx is printed by the binary (it knows defaults and final values).
+  # list of all env vars used by xx is printed by the binary (it knows defaults and final values).
   # When the binary can't be used the reason is printed and then at least the raw values
   if [[ "${#}" = "1" && "${1}" = "--env" ]]; then
     if __xx_check_bin; then

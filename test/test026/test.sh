@@ -150,8 +150,10 @@ assert_not_contains "${FRAME}" "config:" "menu without --config is unchanged"
 OUT="$("${BIN}" --config "${CFG}" --env)"
 assert_contains "${OUT}" ">${CFG}< (from --config, it wins)" "--env with --config"
 OUT="$(XX_CONFIG="../tools dir" "${BIN}" --env)"
-assert_contains "$(echo "${OUT}" | grep '^XX_CONFIG ')" ">${TOOLS}/xx.mjs<" "--env with XX_CONFIG"
-assert_contains "$("${BIN}" --env | grep '^XX_CONFIG ')" "not used, the config is searched" "--env without config"
+assert_eq "$(echo "${OUT}" | grep -A 6 '^XX_CONFIG:' | tail -n 3)" "    default     : ><
+    shell       : >../tools dir<
+    used by xx  : >${TOOLS}/xx.mjs<" "--env with XX_CONFIG"
+assert_contains "$("${BIN}" --env | grep -A 6 '^XX_CONFIG:')" "used by xx  : >< (not used, the config is searched" "--env without config"
 assert_contains "$("${BIN}" --help)" "alias ai='xx --config" "--help has the alias example"
 
 # ---- through xx.sh, in bash and zsh -----------------------------------------------------------
