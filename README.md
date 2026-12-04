@@ -59,6 +59,7 @@ export default () => ({
 
 - [Installation](#installation)
 - [Update](#update)
+- [Docker](#docker): the pair in an image, with pinned checksums
 - [Usage](#usage)
 - [Config](#config): where it is searched, file formats, all options
 - [Environment variables](#environment-variables)
@@ -202,6 +203,111 @@ Limits:
 - An installation which is already broken (`xx.sh` refusing the binary) can't update itself, because `xx.sh` never runs a binary it doesn't recognise. Install both files again from the [release page](https://github.com/stopsopa/xx/releases).
 - A local build (version `dev`) is not a release and refuses to update.
 - Checksums come from the same place as the files: they protect against a broken download, not against a compromised release.
+
+## Docker
+
+The releases are bare files (not archives), so two lines of a Dockerfile download the pair (the binary and `xx.sh`), verify the checksums and set the permissions. The image has to have node (see [Requirements](#requirements)) and bash:
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM node:24.12.0-trixie-slim
+
+ADD --checksum=sha256:b350fdd9b6c59cb8844ec6fad4ebd7b65a2c536c49d07f403fc5354c2c74dcd7 --chmod=755 \
+    https://github.com/stopsopa/xx/releases/download/v1.4.0/xx-linux-x64 \
+    /opt/xx/xx-bin
+ADD --checksum=sha256:cb81c020afc72048dc0c2b5766363b2281debaa5fc80bfe43ff22dd9c1cbe171 --chmod=644 \
+    https://github.com/stopsopa/xx/releases/download/v1.4.0/xx.sh \
+    /opt/xx/xx.sh
+
+# the same two variables the installation adds to ~/.bashrc
+ENV XX_BIN="/opt/xx/xx-bin" \
+    XX_NODE_BINARY="/usr/local/bin/node"
+
+# "xx" in an interactive shell of the container (docker run -it ... bash)
+RUN echo "alias xx='source /opt/xx/xx.sh'" >> /etc/bash.bashrc
+```
+
+- **The build fails when a checksum doesn't match.** The hashes are pinned in the Dockerfile on purpose, not downloaded next to the files: a `SHA256SUMS.txt` fetched from the same place as the files would prove nothing.
+- The version is in both urls, each hash belongs to one file of that release: **change all four together**, and always both files, `xx.sh` refuses a binary of another release (see [`XX_BIN`](#xx_bin)). Everything is on the page of the release (https://github.com/stopsopa/xx/releases), in the table "SHA-256 Checksums" at its bottom. The example is `v1.4.0`, `xx-linux-x64`; for arm64 it is `xx-linux-arm64`, `104b5a46fe60e70eff6c38bd1d944d12499cad4b6592215f07d13b07a18d57d3`.
+- **The image needs glibc 2.39 or newer**: Debian 13 (trixie), Ubuntu 24.04 and images built on them (`node:*-trixie`, `node:*-trixie-slim`). The binaries are not static. On Debian 12 (bookworm) and Ubuntu 22.04 the arm64 one doesn't start (`version 'GLIBC_2.39' not found`) and the x64 one prints a warning about it on every call. Alpine (musl) can't run them at all.
+- `XX_NODE_BINARY` is where node is in the image: `/usr/local/bin/node` in the official `node` images, `command -v node` tells it in any other.
+- `md5sum` has to be in the image, `xx.sh` checks the binary with it. Debian and Ubuntu have it (coreutils), also in the slim images.
+- `--chmod=755` is needed: a file added from a url gets the permissions `600`.
+- `ADD --checksum` needs BuildKit (the default builder of current docker) and the Dockerfile syntax 1.6+, the first line (`# syntax=docker/dockerfile:1`) asks for the current one.
+- Don't use `xx --update` in an image: the next build would bring the pinned version back.
+
+### Both architectures
+
+One Dockerfile for amd64 and arm64 (`docker build --platform linux/amd64,linux/arm64 ...`, or just whatever the machine is): one stage per architecture, each with its own binary, and docker picks the stage by `TARGETARCH`. Only the picked one is built, so only one binary is downloaded. `xx.sh` is the same file for both.
+
+```dockerfile
+# syntax=docker/dockerfile:1
+
+FROM scratch AS xx-amd64
+ADD --checksum=sha256:b350fdd9b6c59cb8844ec6fad4ebd7b65a2c536c49d07f403fc5354c2c74dcd7 --chmod=755 \
+    https://github.com/stopsopa/xx/releases/download/v1.4.0/xx-linux-x64 \
+    /xx/xx-bin
+
+FROM scratch AS xx-arm64
+ADD --checksum=sha256:104b5a46fe60e70eff6c38bd1d944d12499cad4b6592215f07d13b07a18d57d3 --chmod=755 \
+    https://github.com/stopsopa/xx/releases/download/v1.4.0/xx-linux-arm64 \
+    /xx/xx-bin
+
+# TARGETARCH is defined by docker for the platform the image is built for: amd64 | arm64
+FROM xx-${TARGETARCH} AS xx
+ADD --checksum=sha256:cb81c020afc72048dc0c2b5766363b2281debaa5fc80bfe43ff22dd9c1cbe171 --chmod=644 \
+    https://github.com/stopsopa/xx/releases/download/v1.4.0/xx.sh \
+    /xx/xx.sh
+
+FROM node:24.12.0-trixie-slim
+
+COPY --from=xx /xx /opt/xx
+
+ENV XX_BIN="/opt/xx/xx-bin" \
+    XX_NODE_BINARY="/usr/local/bin/node"
+
+RUN echo "alias xx='source /opt/xx/xx.sh'" >> /etc/bash.bashrc
+```
+
+### Using it in a container
+
+The config (`xx.ts`) is searched from the current directory, as everywhere: `COPY` or mount the project and set `WORKDIR`.
+
+```dockerfile
+WORKDIR /app
+COPY xx.ts .
+
+# in RUN, CMD, ENTRYPOINT there is no alias (the shell is not interactive): source xx.sh, in bash
+RUN /bin/bash -c 'source /opt/xx/xx.sh build --fast'
+
+CMD ["/bin/bash", "-c", "source /opt/xx/xx.sh start"]
+```
+
+```sh
+# the menu, from the host: -i reads /etc/bash.bashrc (the alias), -t gives the terminal the menu needs
+docker run --rm -it <image> /bin/bash -ic xx
+
+# or a shell in the container, then xx as usual
+docker run --rm -it <image> /bin/bash
+```
+
+- **The menu needs a terminal**: `docker run -it ...` (`docker compose run`, or `stdin_open: true` + `tty: true`). A command called by its name (`xx build`) doesn't.
+- `/bin/sh` of Debian and Ubuntu is dash, which can't source `xx.sh`: that is why `/bin/bash -c '...'` is in every line above.
+- A command with `confirm: true` asks a question, which fails without a terminal: `ENV XX_CONFIRM="false"` (or only for one call: `XX_CONFIRM=false`) skips it.
+- There is usually no `.git` in an image, so the script of the picked command is written to `/tmp` (see [`XX_TMP`](#xx_tmp)): it has to be writable.
+
+### Without BuildKit
+
+The same with what every docker can do: download, verify, in one `RUN` (it needs `curl` and `sha256sum` in the image, the slim images of `node` have no `curl`; two spaces between the hash and the name of the file are required by `sha256sum -c`):
+
+```dockerfile
+RUN mkdir -p /opt/xx \
+ && curl -fsSL -o /opt/xx/xx-bin https://github.com/stopsopa/xx/releases/download/v1.4.0/xx-linux-x64 \
+ && curl -fsSL -o /opt/xx/xx.sh https://github.com/stopsopa/xx/releases/download/v1.4.0/xx.sh \
+ && echo "b350fdd9b6c59cb8844ec6fad4ebd7b65a2c536c49d07f403fc5354c2c74dcd7  /opt/xx/xx-bin" | sha256sum -c - \
+ && echo "cb81c020afc72048dc0c2b5766363b2281debaa5fc80bfe43ff22dd9c1cbe171  /opt/xx/xx.sh" | sha256sum -c - \
+ && chmod 755 /opt/xx/xx-bin
+```
 
 ## Usage
 
